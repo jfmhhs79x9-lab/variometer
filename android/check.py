@@ -37,7 +37,11 @@ press(.84, .90); time.sleep(3); tap('^Sessions$', (.35, .90)); time.sleep(2); sh
 t = text(); print('Sessions screen:', t[:400])
 if 'field change' not in t: bad.append('The simulated field change was not flagged')
 tap(r'day \d', (.3, .31)); time.sleep(3); shot('5-review')
-adb('shell', 'input', 'swipe', '500', '1300', '500', '700'); time.sleep(1); tap('^Note$'); shot('5b-note'); tap('^Amplify$'); time.sleep(4); shot('5c-amplified')
+adb('shell', 'input', 'swipe', str(int(W * .2)), str(int(H * .62)), str(int(W * .5)), str(int(H * .62)), '700'); time.sleep(1); shot('5b-selected')
+for _ in range(5): # scroll until the button is on screen
+    if any(re.search('^Amplify this part$', label(n)) and int(re.findall(r'\d+', n.get('bounds'))[3]) < .84 * H and int(re.findall(r'\d+', n.get('bounds'))[1]) > 0 for n in nodes()): break
+    adb('shell', 'input', 'swipe', '500', '1300', '500', '900', '500'); time.sleep(1)
+tap('^Amplify this part$'); time.sleep(4); shot('5c-amplified')
 # It plays in a loop now, and the screen can only be read while nothing moves. Leaving and coming back also proves it was saved.
 adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tap(r'day \d', (.3, .31)); time.sleep(3); shot('5d-reopened')
 tap('^Export results$', (.85, .135)); shot('6-export'); tap('^Save everything', (.5, .558)); time.sleep(8); shot('7-saved')
