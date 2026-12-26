@@ -31,6 +31,8 @@ Paths are inside `web/`.
 | File | Job |
 |---|---|
 | `js/sensors.js` | Magnetometer, movement check, microphone |
+| `viewer.html`, `js/viewer.js`, `js/link.js` | Computer view over Wi-Fi. `LinkServer.java` serves it from the phone |
+| `js/i18n.js`, `js/es.js` | Languages. Phrases are English in the code, with their Spanish in `es.js` |
 | `js/native.js` | Bridge to the Android app |
 | `js/dsp.js` | Zeroing, flags, spectra, WAV. No browser code |
 | `js/capture-worklet.js` | Copies microphone samples untouched |

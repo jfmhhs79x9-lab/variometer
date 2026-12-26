@@ -1,4 +1,5 @@
 // All canvas drawing. Colours come from the stylesheet so both looks share one code path.
+import { L } from './i18n.js';
 import { BANDS } from './dsp.js';
 
 let C = {};
@@ -83,7 +84,7 @@ function markers(g, marks, x, w, h) {
     } else {
       g.strokeStyle = C.mark; g.lineWidth = 1.5; g.setLineDash(m.kind === 'question' ? [] : [4, 4]);
       g.beginPath(); g.moveTo(px, 0); g.lineTo(px, h); g.stroke(); g.setLineDash([]);
-      text(g, m.kind === 'question' ? 'Question' : 'Noise', px + 4, 18, C.mark);
+      text(g, m.kind === 'question' ? L`Question` : L`Noise`, px + 4, 38, C.mark);
     }
   }
 }
@@ -101,7 +102,7 @@ export function drawRoll(cv, { pts, sound, now, span, wall, marks, soundNote }) 
   }
   // Stretches with no valid comparison are shaded, so a blank lane is never mistaken for a quiet field.
   let s = null;
-  const shade = (a, b, st) => { g.fillStyle = C.shade; g.fillRect(x(a), 0, x(b) - x(a), laneH * 4); if (x(b) - x(a) > 56) text(g, st === 'moving' ? 'Moved' : 'Zeroing', Math.max(4, x(a)) + 4, laneH * 4 - 8, C.soft); };
+  const shade = (a, b, st) => { g.fillStyle = C.shade; g.fillRect(x(a), 0, x(b) - x(a), laneH * 4); if (x(b) - x(a) > 56) text(g, st === 'moving' ? L`Moved` : L`Zeroing`, Math.max(4, x(a)) + 4, laneH * 4 - 8, C.soft); };
   for (const p of pts) {
     if (s && (p.state !== s.st || p.t - s.b > 1.5)) { if (s.st !== 'ready') shade(s.a, s.b, s.st); s = null; }
     s ? (s.b = p.t) : (s = { a: p.t, b: p.t, st: p.state });
@@ -110,7 +111,7 @@ export function drawRoll(cv, { pts, sound, now, span, wall, marks, soundNote }) 
 
   const rXYZ = nice(Math.max(0.5, peakOf(pts, p => p.dx), peakOf(pts, p => p.dy), peakOf(pts, p => p.dz)) * 1.05);
   const rT = nice(Math.max(0.5, peakOf(pts, p => p.dT)) * 1.05), last = pts.at(-1);
-  [['X', 'dx', C.x, rXYZ], ['Y', 'dy', C.y, rXYZ], ['Z', 'dz', C.z, rXYZ], ['Total', 'dT', C.t, rT]].forEach(([name, key, col, range], i) => {
+  [['X', 'dx', C.x, rXYZ], ['Y', 'dy', C.y, rXYZ], ['Z', 'dz', C.z, rXYZ], [L`Total`, 'dT', C.t, rT]].forEach(([name, key, col, range], i) => {
     const top = i * laneH, y0 = top + laneH / 2, half = laneH / 2 - 5;
     g.strokeStyle = C.grid2; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y0); g.lineTo(w, y0); g.stroke();
     g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, top + laneH); g.lineTo(w, top + laneH); g.stroke();
@@ -125,7 +126,7 @@ export function drawRoll(cv, { pts, sound, now, span, wall, marks, soundNote }) 
     while (j < sound.length - 1 && sound[j + 1].t <= t) j++;
     return sound[j].t <= t && t - sound[j].t < Math.max(0.15, span / R * 2) ? sound[j].bands : null;
   }, 0, sy, R, soundH);
-  text(g, any ? 'Sound  100 Hz to 8 kHz' : soundNote, 8, sy + 17, any ? C.ink : C.soft);
+  text(g, any ? L`Sound  100 Hz to 8 kHz` : soundNote, 8, sy + 17, any ? C.ink : C.soft);
   markers(g, marks, x, w, h - foot);
 }
 
@@ -149,10 +150,10 @@ export function drawGlyph(cv, d, trail, hit) {
 export function drawSpectrum(cv, sp, wait) {
   const [g, w, h] = prep(cv), base = h - 22;
   g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, base); g.lineTo(w, base); g.stroke();
-  if (!sp) { g.fillStyle = C.soft; g.fillText(`Needs about ${wait} seconds of steady readings.`, 0, 20); return; }
+  if (!sp) { g.fillStyle = C.soft; g.fillText(L`Needs about ${wait} seconds of steady readings.`, 0, 20); return; }
   const top = sp.hz.at(-1), max = nice(Math.max(0.05, ...sp.ut)), bw = w / sp.hz.length;
   g.fillStyle = C.t; sp.ut.forEach((v, i) => { const q = (v / max) * (base - 20); g.fillRect(i * bw, base - q, Math.max(1, bw - 1), q); });
-  g.fillStyle = C.soft; g.fillText(`Top of scale ${max} µT`, 0, 13);
+  g.fillStyle = C.soft; g.fillText(L`Top of scale ${max} µT`, 0, 13);
   const step = top > 20 ? 10 : top > 8 ? 5 : 1; for (let f = 0; f <= top + step * 0.1; f += step) { g.textAlign = f ? (f > top - step * 0.3 ? 'right' : 'center') : 'left'; g.fillText(`${f} Hz`, Math.min(w, (f / top) * w), h - 5); }
 }
 
@@ -201,11 +202,11 @@ export function drawDetail(cv, { cols, wave, pts, view, head, marks, sel, wall, 
   const near = pts.filter(p => p.t > view.a - 0.5 && p.t < view.b + 0.5);
   const r = nice(Math.max(0.5, ...['dx', 'dy', 'dz', 'dT'].map(k => peakOf(near, p => p[k]))) * 1.05);
   for (const [k, c] of [['dx', C.x], ['dy', C.y], ['dz', C.z], ['dT', C.t]]) trace(g, near, x, p => p[k], fY + fH / 2, fH / 2 - 5, r, c, k === 'dT' ? 2.2 : 1.4);
-  text(g, hasSound ? 'Sound  100 Hz to 8 kHz' : 'No sound in this session', 8, 22, C.ink);
+  text(g, hasSound ? L`Sound  100 Hz to 8 kHz` : L`No sound in this session`, 8, 22, C.ink);
   if (near.length) {
-    text(g, `Field  ±${r} µT`, 8, fY + 17, C.ink); let px = w - 8;
-    for (const [s, c] of [['Total', C.t], ['Z', C.z], ['Y', C.y], ['X', C.x]]) { text(g, s, px, fY + 17, c, 'right'); px -= g.measureText(s).width + 10; }
-  } else text(g, 'No field readings here', 8, fY + 17, C.soft);
+    text(g, L`Field  ±${r} µT`, 8, fY + 17, C.ink); let px = w - 8;
+    for (const [s, c] of [[L`Total`, C.t], ['Z', C.z], ['Y', C.y], ['X', C.x]]) { text(g, s, px, fY + 17, c, 'right'); px -= g.measureText(s).width + 10; }
+  } else text(g, L`No field readings here`, 8, fY + 17, C.soft);
   markers(g, marks, x, w, h - foot);
   bands(g, areas, x, sH + wH, w);
   if (sel) { g.fillStyle = C.shade; g.fillRect(x(sel.a), 0, x(sel.b) - x(sel.a), h - foot); g.fillStyle = C.y; g.fillRect(x(sel.a), 0, 2, h - foot); g.fillRect(x(sel.b) - 2, 0, 2, h - foot); }

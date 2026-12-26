@@ -1,4 +1,5 @@
 // One session: raw sound and field rows on a single clock, written to storage as they arrive.
+import { L, LOC } from './i18n.js';
 import { newCapture } from './sensors.js';
 import { SoundAnalyser, SoundFlagger, floatTo24 } from './dsp.js';
 import * as store from './store.js';
@@ -22,10 +23,10 @@ export class Recorder {
       this.an = new SoundAnalyser(info.rate); this.fl = new SoundFlagger(soundDb);
       // Line the clocks up on the first block to arrive: its first frame was heard one block ago.
       this.t0 = null; const q = early; early = null; q.forEach(p => this.pcm(p, q.length));
-      if (this.t0 === null) await new Promise((ok, no) => { this.first = ok; setTimeout(() => this.t0 === null ? no(Object.assign(new Error('No sound arrived from the microphone.'), { name: 'SilentError' })) : ok(), 3000); })
+      if (this.t0 === null) await new Promise((ok, no) => { this.first = ok; setTimeout(() => this.t0 === null ? no(Object.assign(new Error(L`No sound arrived from the microphone.`), { name: 'SilentError' })) : ok(), 3000); })
         .catch(async e => { cap.release(); this.cap = null; throw e; });
     }
-    this.s.name = new Date(this.s.start).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+    this.s.name = new Date(this.s.start).toLocaleString(LOC, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
     this.on = true; await store.putSession(this.s); store.persist();
     this.timer = setInterval(() => this.flushField(), 2000);
     return this.s;
@@ -56,7 +57,7 @@ export class Recorder {
 
   save(kind, data) {
     this.s.dur = this.time; const i = this.n[kind]++, snap = structuredClone(this.s);
-    return this.writes = this.writes.then(() => store.putChunk(snap, kind, i, data)).catch(e => { if (!this.failed) { this.failed = true; this.h.stopped(e.name === 'QuotaExceededError' ? 'Storage is full.' : 'The phone could not save data.'); } });
+    return this.writes = this.writes.then(() => store.putChunk(snap, kind, i, data)).catch(e => { if (!this.failed) { this.failed = true; this.h.stopped(e.name === 'QuotaExceededError' ? L`Storage is full.` : L`The phone could not save data.`); } });
   }
   flushAudio() {
     if (!this.pn) return;

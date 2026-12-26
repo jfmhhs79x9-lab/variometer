@@ -1,10 +1,11 @@
 // Real hardware only. If a sensor is missing this module says so; it never invents readings.
+import { L } from './i18n.js';
 
 import { native, nativeInfo, listen, NativeCapture } from './native.js';
 const bus = { mag() {}, accel() {}, gyro() {} };
 if (native) listen({ mag: (...a) => bus.mag(...a), accel: (...a) => bus.accel(...a), gyro: (...a) => bus.gyro(...a) });
 
-export const hasMagnetometer = () => native ? nativeInfo.mag : 'Magnetometer' in window;
+export const hasMagnetometer = () => native ? nativeInfo.mag : L`Magnetometer` in window;
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isAndroid = () => /Android/.test(navigator.userAgent);
 
@@ -84,7 +85,7 @@ const OFF = { echoCancellation: false, noiseSuppression: false, autoGainControl:
 /** Opens the microphone with every built-in clean-up stage switched off and reads back what the phone really did. */
 export class SoundCapture {
   async start(onPcm, onLost) {
-    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('No microphone access'), { name: 'NotFoundError' });
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(L`No microphone access`), { name: 'NotFoundError' });
     const base = { channelCount: { ideal: 1 }, voiceIsolation: false };
     const exact = Object.fromEntries(Object.keys(OFF).map(k => [k, { exact: false }]));
     try { this.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...base, ...exact } }); }
@@ -100,11 +101,11 @@ export class SoundCapture {
       await this.ctx.audioWorklet.addModule('js/capture-worklet.js');
       this.node = new AudioWorkletNode(this.ctx, 'capture', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
       this.node.port.onmessage = e => { if (e.data.pcm.length) onPcm(e.data.pcm); if (e.data.last) this.flushed?.(); };
-      track.onended = () => onLost('The microphone was disconnected.');
-      this.ctx.onstatechange = () => { if (this.ctx.state === 'interrupted') onLost('Another app took the microphone.'); };
+      track.onended = () => onLost(L`The microphone was disconnected.`);
+      this.ctx.onstatechange = () => { if (this.ctx.state === 'interrupted') onLost(L`Another app took the microphone.`); };
       this.src.connect(this.node); await this.ctx.resume();
       this.info = {
-        rate: this.ctx.sampleRate, micRate: s.sampleRate ?? null, device: track.label || 'Microphone',
+        rate: this.ctx.sampleRate, micRate: s.sampleRate ?? null, device: track.label || L`Microphone`,
         // true = still on, false = confirmed off, null = the browser does not say
         ...Object.fromEntries([...Object.keys(OFF), 'voiceIsolation'].map(k => [k, s[k] === undefined ? null : s[k] !== false && s[k] !== 'none'])),
       };

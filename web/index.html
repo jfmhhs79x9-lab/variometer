@@ -69,6 +69,14 @@
     <input id="rvName" aria-label="Session name" maxlength="80">
     <p id="rvFacts"></p>
     <details><summary>Recording details</summary><p class="hint" id="rvMeta"></p></details>
+    <button id="qvOpen" hidden></button>
+    <div id="qvBox" class="amp" hidden>
+      <p><span id="qvTitle"></span><button id="qvClose" class="quiet">Close</button></p>
+      <input id="qvText" maxlength="200" placeholder="What did you ask?" aria-label="What did you ask?">
+      <p id="qvFound" class="hint"></p>
+      <div class="row"><button id="qvPrev">Previous question</button><button id="qvNext">Next question</button></div>
+      <div class="row"><label>Listen for <select id="qvLen"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label><button id="qvAmp">Amplify the answer</button></div>
+    </div>
     <canvas id="rvOver" role="img" aria-label="Whole session. Drag to move the close-up."></canvas>
     <div class="paper"><canvas id="rvDetail" role="img" aria-label="Close-up of sound and field. Drag across it to select a stretch."></canvas></div>
     <div class="row transport">
@@ -102,11 +110,22 @@
 <section id="view-setup" aria-label="Setup" hidden>
   <h2 class="first" id="phTitle">Tune to this phone</h2>
   <p class="hint" id="phFacts"></p>
-  <button id="phPick" class="quiet" hidden>This is a Redmi 9</button>
+  <label class="set"><span>Language</span><select id="setLang"><option value="auto">Automatic</option><option value="es">Español</option><option value="en">English</option></select></label>
+  <label class="set"><span>My phone</span><select id="phPick"><option value="auto">Detect it</option></select></label>
   <ol id="phSteps" class="steps"></ol>
   <button id="tuneBtn" class="primary">Tune this phone</button>
   <p class="hint" id="phResult"></p>
   <button id="phReset" class="quiet" hidden>Go back to standard limits</button>
+  <div id="linkBox" hidden>
+    <h2>Follow on a computer</h2>
+    <p class="hint">Shows this session live on a computer on the same Wi-Fi, and lets you start, stop and mark from there without touching the phone. It goes straight from the phone to the computer, not through the internet.</p>
+    <button id="linkBtn">Start computer view</button>
+    <div id="linkOn" class="amp" hidden>
+      <p class="hint">On the computer, open this address in a browser</p><p id="linkUrl" class="linkUrl"></p>
+      <p class="hint">Then type this code</p><p id="linkCode" class="linkUrl"></p>
+      <p id="linkCount" role="status"></p>
+    </div>
+  </div>
   <h2>Status</h2>
   <dl class="checks" id="checks"></dl>
   <h2>Flags</h2>
@@ -116,7 +135,7 @@
     <select id="setSound"><option value="6">High</option><option value="10">Normal</option><option value="16">Low</option></select></label>
   <label class="set"><span>Follow slow drift<small>Lets zero move with temperature and slow daily change. Turn off to study slow changes.</small></span>
     <input type="checkbox" id="setDrift"></label>
-  <h2>Recording</h2>
+  <h2>Sound recording</h2>
   <label class="set"><span>Record sound<small>Turn off to log the field alone.</small></span><input type="checkbox" id="setSoundOn"></label>
   <h2>Getting readings you can trust</h2>
   <ul class="notes">

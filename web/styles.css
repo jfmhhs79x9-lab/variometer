@@ -85,3 +85,6 @@ dialog h2{margin:0 0 14px}dialog>button{width:100%;min-height:52px}dialog>button
 .amp{background:var(--paper);border:1px solid var(--line);padding:12px 14px;margin-top:12px}.amp>p:first-child{display:flex;justify-content:space-between;align-items:baseline}.amp b{font-size:26px;font-weight:400}.amp .row button{flex:1;padding:0 6px}.amp .hint{margin-top:10px}
 input[type=range]{width:100%;height:44px;accent-color:var(--ink);margin:0;touch-action:pan-y}
 #rvFlags .noteBox{flex-wrap:wrap}#rvFlags .noteBox>input{flex:1 1 180px}
+#phPick{flex:none;width:170px}
+.linkUrl{font-size:clamp(24px,7vw,32px);line-height:1.2;overflow-wrap:anywhere;user-select:all;margin:2px 0 12px}
+#linkBtn,#qvOpen{width:100%;min-height:52px;margin-top:10px}#qvText{width:100%;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--case);padding:0 10px;margin:4px 0}#qvBox .quiet{min-height:36px}#qvTitle{font-weight:600}#qvBox .row{align-items:end}#qvAmp{flex:1.4!important}

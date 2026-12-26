@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Variometer, computer view</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<style>
+main,.top{max-width:1500px;padding-inline:24px}main{padding-bottom:40px}
+#pair{max-width:460px;margin:12vh auto 0}#pair h2{font-size:34px;margin:0 0 10px}#pair form{display:flex;gap:10px;margin:20px 0 10px}
+#code{flex:1;font-size:32px;letter-spacing:.12em;min-height:60px;text-align:center;border:1px solid var(--line);border-radius:4px;background:var(--paper)}#pair button{min-height:60px;padding:0 24px}
+#live{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0 28px}
+#left .paper{margin-inline:0;border:1px solid var(--line)}#roll{height:max(420px,calc(100vh - 330px))}
+.readout{grid-template-columns:auto 150px 1fr;gap:28px}.big{font-size:88px}.stats{margin:0;grid-template-columns:repeat(2,minmax(110px,1fr))}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:8px}.act button{min-height:56px}.act .rec{grid-column:1/-1;min-height:64px;font-size:18px}
+#flags{max-height:calc(100vh - 520px);min-height:200px;overflow:auto}#listenBox{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}#listenBox button{width:100%;min-height:48px}
+#gone{background:var(--rec);color:var(--recInk);padding:10px 14px;margin:0 0 12px}
+#clock{font-size:30px;margin:0 0 10px;min-height:40px}
+@media(max-width:900px){#live{grid-template-columns:minmax(0,1fr)}.readout{grid-template-columns:1fr 132px}.readout .stats{grid-column:1/-1}#roll{height:400px}#flags{max-height:none}}
+</style>
+</head>
+<body>
+<header class="top"><h1>Variometer</h1><p id="status" role="status"></p><button id="langBtn" class="quiet"></button><button id="themeBtn" class="quiet">Red light</button></header>
+<main>
+  <section id="pair">
+    <h2>Follow the phone</h2>
+    <p>On the phone, open Setup and start the computer view. Type the 6-digit code it shows.</p>
+    <form id="pairForm"><input id="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="6-digit code" autofocus><button class="primary">Connect</button></form>
+    <p id="pairMsg" role="status"></p>
+  </section>
+  <section id="live" hidden>
+    <div id="left">
+      <p id="gone" hidden></p>
+      <div id="readout" class="readout">
+        <div><p class="cap" id="bigCap">Change from resting field</p><p class="big"><span id="big">…</span><small id="bigUnit">µT</small></p><p class="sub" id="bigSub"></p></div>
+        <canvas id="glyph" role="img" aria-label="Direction of the change relative to the phone"></canvas>
+        <dl class="stats">
+          <div><dt>Total field</dt><dd id="stTotal">–</dd></div><div><dt>Sensor noise</dt><dd id="stNoise">–</dd></div>
+          <div><dt>Readings</dt><dd id="stRate">–</dd></div><div><dt>Fastest change</dt><dd id="stSlew">–</dd></div>
+        </dl>
+      </div>
+      <div class="paper"><canvas id="roll" role="img" aria-label="Scrolling chart of the three field axes, total field and sound"></canvas></div>
+      <div class="row"><div class="seg" id="spanSeg" role="group" aria-label="Chart length"><button data-v="30">30 s</button><button data-v="120">2 min</button><button data-v="600">10 min</button></div></div>
+    </div>
+    <aside>
+      <p id="clock"></p>
+      <div class="act"><button id="recBtn" class="rec">Record</button><button id="mkQ">Question</button><button id="mkN">Known noise</button><button id="zeroBtn" style="grid-column:1/-1">Set zero</button></div>
+      <div id="listenBox">
+        <button id="listenBtn">Listen live</button>
+        <p class="hint" id="listenHint">Works while the phone is recording sound. Use headphones, or the phone will record what the computer plays.</p>
+        <label id="volBox" hidden>Louder <input type="range" id="vol" min="0" max="40" value="0"></label>
+      </div>
+      <h2>Flags</h2>
+      <ul id="flags" class="flags"></ul>
+    </aside>
+  </section>
+</main>
+<script src="js/compat.js"></script>
+<script type="module" src="js/viewer.js"></script>
+</body>
+</html>

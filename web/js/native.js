@@ -1,4 +1,5 @@
 // Talks to the Android app when there is one. In a browser, `native` is null and nothing here is used.
+import { L } from './i18n.js';
 export const native = window.Native || null;
 export const nativeInfo = native ? JSON.parse(native.info()) : null;
 const VN = window.VN = {};
@@ -31,7 +32,7 @@ export class NativeCapture {
 const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 /** Writes a file into Downloads/Variometer in pieces, so long recordings never sit in memory whole. Returns its address. */
 export async function saveNative(blob, name) {
-  const id = native.saveStart(name, blob.type || 'application/octet-stream'); if (!id) throw new Error('Android could not create the file');
-  for (let o = 0; o < blob.size; o += 786432) if (!native.saveChunk(id, await b64(blob.slice(o, o + 786432)))) throw new Error('the phone may be out of space');
+  const id = native.saveStart(name, blob.type || 'application/octet-stream'); if (!id) throw new Error(L`Android could not create the file`);
+  for (let o = 0; o < blob.size; o += 786432) if (!native.saveChunk(id, await b64(blob.slice(o, o + 786432)))) throw new Error(L`the phone may be out of space`);
   return native.saveEnd(id);
 }

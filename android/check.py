@@ -6,7 +6,7 @@ def adb(*a, raw=False):
     r = subprocess.run(['adb', *a], capture_output=True, timeout=90); return r.stdout if raw else (r.stdout + r.stderr).decode(errors='replace')
 def field(x, y, z): adb('emu', 'sensor', 'set', 'magnetic-field', f'{x}:{y}:{z}')
 def shot(n): open(f'check/{n}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))
-bad, NAV = [], ('^Sessions$',)
+bad, NAV = [], ('^Sessions$', '^Setup$')
 W, H = 1080, 2280
 def press(x, y): adb('shell', 'input', 'tap', str(int(W * x)), str(int(H * y))); time.sleep(1)
 def nodes():
@@ -26,6 +26,12 @@ def tap(words, at=None):
         time.sleep(1)
     if at: press(*at); time.sleep(.5); return True
     bad.append(f'Could not find "{words}" on screen'); return False
+def tap_visible(words):
+    for n in nodes():
+        if re.search(words, label(n)):
+            a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
+            if d - b > 60 and .08 * H < (b + d) / 2 < .82 * H: adb('shell', 'input', 'tap', str((a + c) // 2), str((b + d) // 2)); return True
+    return False
 def text(): return ' '.join(label(n) for n in nodes())
 
 print(adb('install', 'Variometer.apk')); adb('shell', 'pm', 'grant', 'app.variometer', 'android.permission.RECORD_AUDIO')
@@ -58,6 +64,38 @@ if '.zip' not in f: bad.append('No ZIP was saved')
 adb('shell', 'cp', '/sdcard/Download/Variometer/*.zip', '/sdcard/z.zip'); inside = adb('shell', 'unzip', '-l', '/sdcard/z.zip'); print(inside)
 if 'amplified-' not in inside: bad.append('The ZIP has no amplified part')
 adb('shell', 'input', 'keyevent', '4'); time.sleep(1); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('8-back')
+
+# Computer view: switch it on, read the code from the screen, then connect the way a computer would.
+import urllib.request, urllib.error
+tap('^Setup$', (.6, .90)); time.sleep(2); code = None
+for _ in range(14):
+    if tap_visible('^Start computer view$'): break
+    adb('shell', 'input', 'swipe', '30', '1500', '30', '900', '500'); time.sleep(1)
+time.sleep(2)
+for _ in range(4):
+    m = re.search(r'\b(\d{3}) (\d{3})\b', text())
+    if m: code = m[1] + m[2]; break
+    adb('shell', 'input', 'swipe', '30', '1300', '30', '1000', '500'); time.sleep(1)
+shot('8b-link')
+if not code: bad.append('The computer view showed no code')
+else:
+    adb('forward', 'tcp:8420', 'tcp:8420'); u = 'http://127.0.0.1:8420'
+    def web(p, **k):
+        try: return urllib.request.urlopen(urllib.request.Request(u + p, **k), timeout=10).read()
+        except urllib.error.HTTPError as e: return e.code
+    if web('/check?code=000001') != 403: bad.append('A wrong code was accepted')
+    page = web('/')
+    if not isinstance(page, bytes) or b'viewer.js' not in page: bad.append('The computer page did not load')
+    s = urllib.request.urlopen(f'{u}/events?code={code}', timeout=10); got = b''; end = time.time() + 6
+    while time.time() < end: got += s.readline()
+    for e in (b'event: snap', b'event: points', b'event: state'):
+        if e not in got: bad.append(f'The computer view never sent {e.decode()}')
+    if web(f'/cmd?code={code}', data=b'{"do":"record"}', headers={'X-Variometer': '1'}) == 400: bad.append('The command was refused')
+    end = time.time() + 5
+    while time.time() < end: got += s.readline()
+    if b'"status":"rec"' not in got: bad.append('Recording did not start from the computer')
+    web(f'/cmd?code={code}', data=b'{"do":"stop"}', headers={'X-Variometer': '1'}); s.close(); time.sleep(3); shot('8c-after-remote')
+    print('Computer view received', len(got), 'bytes')
 adb('shell', 'input', 'keyevent', '3'); time.sleep(2); adb('shell', 'am', 'start', '-n', 'app.variometer/.MainActivity'); time.sleep(8); shot('9-reopened')
 if 'Readings stopped' in text(): bad.append('The sensor did not restart after reopening')
 log = adb('logcat', '-d'); open('check/log.txt', 'w').write('\n'.join(l for l in log.splitlines() if re.search('chromium|variometer|AndroidRuntime|AudioRecord', l))[-300000:])

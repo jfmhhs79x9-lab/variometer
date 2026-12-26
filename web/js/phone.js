@@ -1,23 +1,33 @@
 // Phone profiles, and the tuning step that measures the phone actually in your hand.
+import { L } from './i18n.js';
 
 import { nativeInfo } from './native.js';
 
-const PROFILES = [{
+// Settings names are the Spanish ones, as these phones show them.
+const MIUI = [
+  { title: L`Silence vibration`, text: L`Turn on No molestar. A buzz from the vibration motor moves the phone and its magnet.` },
+  { title: L`Quiet the radios`, text: L`Turn on Modo avión, with Bluetooth off too. Leave Wi-Fi on only if you follow along on a computer.` },
+  { title: L`Let Chrome run`, web: true, text: L`Ajustes, Aplicaciones, Administrar aplicaciones, Chrome, Ahorro de batería, Sin restricciones. Turn off the phone’s own Ahorro de batería as well.` },
+  { title: L`Hold brightness steady`, text: L`Turn off Brillo automático. Screen current makes a small field of its own.` },
+  { title: L`Wake the compass`, text: L`Take off any metal or magnetic case, then trace a figure of eight in the air a few times.` },
+  { title: L`Lay it down`, text: L`Screen up on wood, unplugged, at least a metre from chargers, speakers and laptops. Leave the bottom edge clear for the microphone.` },
+];
+export const PROFILES = [{
   id: 'redmi9', name: 'Redmi 9',
   // Global Redmi 9 (codename lancelot). The Indian "Redmi 9", M2004C3MI, is different hardware with no compass.
   match: m => /^M2004J19/i.test(m) || /^Redmi 9$/i.test(m),
   noGyro: true,      // any gyroscope Android reports here is imitated from the compass, so it is ignored
   step: 0.15,        // µT per count of its AK09918 magnetometer
   accelLimit: 0.2,   // m/s²; stricter than usual because there is no gyroscope to help
-  facts: 'Magnetometer: AKM AK09918, which counts in steps of 0.15 µT. There is no gyroscope, so movement is judged by the accelerometer. That can’t feel a slow turn on a flat table, so the app checks the shape of each change and marks the ones that look like a turn.',
-  prepare: [
-    ['Silence vibration', 'Turn on No molestar. A buzz from the vibration motor moves the phone and its magnet.'],
-    ['Quiet the radios', 'Turn on Modo avión, with Bluetooth off too. Reload this page first so it’s ready offline.'],
-    ['Let Chrome run', 'Ajustes, Aplicaciones, Administrar aplicaciones, Chrome, Ahorro de batería, Sin restricciones. Turn off the phone’s own Ahorro de batería as well.'],
-    ['Hold brightness steady', 'Turn off Brillo automático. Screen current makes a small field of its own.'],
-    ['Wake the compass', 'Take off any metal or magnetic case, then trace a figure of eight in the air a few times.'],
-    ['Lay it down', 'Screen up on wood, unplugged, at least a metre from chargers, speakers and laptops. Leave the bottom edge clear for the microphone.'],
-  ],
+  facts: L`Magnetometer: AKM AK09918, which counts in steps of 0.15 µT. There is no gyroscope, so movement is judged by the accelerometer. That can’t feel a slow turn on a flat table, so the app checks the shape of each change and marks the ones that look like a turn.`,
+  prepare: MIUI,
+}, {
+  id: 'pocox3nfc', name: 'Poco X3 NFC',
+  // Codename surya. The Poco X3 Pro (M2102J20SG) is a different phone.
+  match: m => /^M2007J20C[GT]$/i.test(m) || /^POCO X3 NFC$/i.test(m),
+  step: 0.15, accelLimit: 0.3,
+  facts: L`Magnetometer: AKM AK0991x, which counts in steps of about 0.15 µT. This phone has a real gyroscope, so nudges and slow turns on the table are caught directly. It has two loudspeakers, one at each end, and both hold magnets, so keep it silent while you measure.`,
+  prepare: MIUI,
 }];
 
 export async function detectPhone() {

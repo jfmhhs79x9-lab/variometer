@@ -64,6 +64,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private long clockFix; // some phones stamp readings with a clock that stops in deep sleep
     private boolean clockKnown;
     private volatile AudioLoop audio;
+    private volatile LinkServer link;
     private final Map<String, OutputStream> open = new HashMap<>();
     private int files;
 
@@ -142,6 +143,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
     @Override protected void onDestroy() {
         if (audio != null) audio.on = false;
+        if (link != null) { link.close(); link = null; }
         WebView w = web; web = null;
         if (w != null) w.destroy();
         super.onDestroy();
@@ -239,7 +241,12 @@ public class MainActivity extends Activity implements SensorEventListener {
                         n += k;
                     }
                     for (int i = 0; i < n; i++) { out[2 * i] = (byte) buf[i]; out[2 * i + 1] = (byte) (buf[i] >> 8); }
-                    if (n > 0) js("VN.pcm('" + Base64.encodeToString(out, 0, n * 2, Base64.NO_WRAP) + "')");
+                    if (n > 0) {
+                        String b = Base64.encodeToString(out, 0, n * 2, Base64.NO_WRAP);
+                        js("VN.pcm('" + b + "')");
+                        LinkServer l = link;
+                        if (l != null && l.wantsAudio()) l.send("pcm", "{\"r\":" + rec.getSampleRate() + ",\"d\":\"" + b + "\"}");
+                    }
                 }
                 rec.stop();
             } catch (Exception e) {
@@ -325,6 +332,26 @@ public class MainActivity extends Activity implements SensorEventListener {
                 } catch (org.json.JSONException e) { /* the page always sends a valid list */ }
             });
         }
+        /** Switches the computer view on or off. Returns its address and code, or nothing when there is no local network. */
+        @JavascriptInterface public String link(boolean on) {
+            synchronized (MainActivity.this) {
+                if (link != null) { link.close(); link = null; }
+                if (!on) return "";
+                String ip = address();
+                if (ip == null) return "";
+                try {
+                    LinkServer l = new LinkServer(new LinkServer.Host() {
+                        @Override public java.io.InputStream asset(String path) throws IOException { return getAssets().open(path); }
+                        @Override public void command(String json) { js("VN.linkCommand&&VN.linkCommand(" + JSONObject.quote(json) + ")"); }
+                        @Override public void viewers(int n) { js("VN.linkViewers&&VN.linkViewers(" + n + ")"); }
+                    });
+                    link = l;
+                    return new JSONObject().put("url", "http://" + ip + ":" + l.port()).put("code", l.code).toString();
+                } catch (IOException | org.json.JSONException e) { return ""; }
+            }
+        }
+        @JavascriptInterface public void linkSend(String event, String data) { LinkServer l = link; if (l != null) l.send(event, data); }
+
         @JavascriptInterface public void bars(boolean dark) {
             ui.post(() -> {
                 int c = dark ? Color.rgb(26, 4, 5) : Color.rgb(207, 216, 216);
@@ -332,6 +359,19 @@ public class MainActivity extends Activity implements SensorEventListener {
                 getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
             });
         }
+    }
+
+    /** This phone's address on the Wi-Fi, or on its own hotspot. Never the mobile network's. */
+    private static String address() {
+        String best = null;
+        try {
+            for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!n.isUp() || n.isLoopback() || n.isPointToPoint() || n.getName().matches("(rmnet|ccmni|tun|ppp|dummy).*")) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(n.getInetAddresses()))
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress() && (best == null || n.getName().startsWith("wlan"))) best = a.getHostAddress();
+            }
+        } catch (java.net.SocketException e) { /* no network */ }
+        return best;
     }
 
     @Override public void onBackPressed() {
