@@ -26,9 +26,11 @@ def text(): return ' '.join(label(n) for n in nodes())
 
 print(adb('install', 'Variometer.apk')); adb('shell', 'pm', 'grant', 'app.variometer', 'android.permission.RECORD_AUDIO')
 field(8.2, -4.6, -20.1); adb('logcat', '-c'); print(adb('shell', 'am', 'start', '-W', '-n', 'app.variometer/.MainActivity')); time.sleep(20); shot('1-live')
-tap('^Record$'); time.sleep(4); field(12.2, -4.6, -18.1); time.sleep(3); field(8.2, -4.6, -20.1); time.sleep(3); tap('^Question$'); shot('2-recording')
+size = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1]; W, H = map(int, size)
+def press(x, y): adb('shell', 'input', 'tap', str(int(W * x)), str(int(H * y))); time.sleep(1) # by position: the screen can't be read while the timer runs
+press(.84, .90); time.sleep(4); field(12.2, -4.6, -18.1); time.sleep(3); field(8.2, -4.6, -20.1); time.sleep(3); press(.25, .83); shot('2-recording')
 adb('shell', 'input', 'swipe', '500', '1300', '500', '500'); time.sleep(1); shot('3-flags')
-tap('^Stop$'); time.sleep(3); tap('^Sessions$'); time.sleep(2); shot('4-sessions')
+press(.84, .90); time.sleep(3); tap('^Sessions$'); time.sleep(2); shot('4-sessions')
 t = text(); print('Sessions screen:', t[:400])
 if 'field change' not in t: bad.append('The simulated field change was not flagged')
 tap(r'day \d'); time.sleep(3); shot('5-review')

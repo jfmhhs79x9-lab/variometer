@@ -124,7 +124,7 @@ async function record() {
   if (busy) return; if (tuning) return toast('Tuning is still running.'); if (!cfg.sound && problem) return toast('Nothing to record. Turn on Record sound in Setup.');
   busy = true; $('recBtn').disabled = true; $('recBtn').textContent = 'Starting';
   const r = new Recorder({ column: (t, bands) => sound.push({ t, bands }), flag: f => addFlag({ ...f, t: f.t + r.t0, end: f.end + r.t0 }),
-    level: l => { $('recLevel').textContent = l.clips ? 'Too loud at times' : `${Math.round(l.db)} dB`; $('recMeter').style.transform = `scaleX(${Math.max(0, Math.min(1, (l.db + 70) / 70))})`; }, stopped: why => stop(why) });
+    level: l => { put('recLevel', l.clips ? 'Too loud at times' : `${Math.round(l.db)} dB`); $('recMeter').style.transform = `scaleX(${Math.max(0, Math.min(1, (l.db + 70) / 70))})`; }, stopped: why => stop(why) });
   try {
     await r.start({ sound: cfg.sound, soundDb: cfg.soundDb || cfg.tuned?.soundDb || 10, mode: cfg.mode });
   } catch (e) {
