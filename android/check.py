@@ -6,7 +6,9 @@ def adb(*a, raw=False):
     r = subprocess.run(['adb', *a], capture_output=True, timeout=90); return r.stdout if raw else (r.stdout + r.stderr).decode(errors='replace')
 def field(x, y, z): adb('emu', 'sensor', 'set', 'magnetic-field', f'{x}:{y}:{z}')
 def shot(n): open(f'check/{n}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))
-bad = []
+bad, NAV = [], ('^Sessions$',)
+W, H = 1080, 2280
+def press(x, y): adb('shell', 'input', 'tap', str(int(W * x)), str(int(H * y))); time.sleep(1)
 def nodes():
     for _ in range(6):
         adb('shell', 'rm', '-f', '/sdcard/ui.xml'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); x = adb('exec-out', 'cat', '/sdcard/ui.xml')
@@ -14,30 +16,31 @@ def nodes():
         time.sleep(1)
     return []
 def label(n): return (n.get('text') or '') + (n.get('content-desc') or '')
-def tap(words, need=True):
-    for _ in range(4):
-        hit = [n for n in nodes() if re.search(words, label(n))]
-        if hit:
-            a, b, c, d = map(int, re.findall(r'\d+', hit[-1].get('bounds'))); adb('shell', 'input', 'tap', str((a + c) // 2), str((b + d) // 2)); time.sleep(1.5); return True
+def tap(words, at=None):
+    """Taps the first visible match. `at` is where it normally sits, for when the screen can't be read."""
+    for _ in range(3):
+        for n in nodes():
+            if not re.search(words, label(n)): continue
+            a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); x, y = (a + c) // 2, (b + d) // 2
+            if d - b > 5 and .05 * H < y < (.98 if words in NAV else .84) * H: adb('shell', 'input', 'tap', str(x), str(y)); time.sleep(1.5); return True
         time.sleep(1)
-    if need: bad.append(f'Could not find "{words}" on screen')
-    return False
+    if at: press(*at); time.sleep(.5); return True
+    bad.append(f'Could not find "{words}" on screen'); return False
 def text(): return ' '.join(label(n) for n in nodes())
 
 print(adb('install', 'Variometer.apk')); adb('shell', 'pm', 'grant', 'app.variometer', 'android.permission.RECORD_AUDIO')
-field(8.2, -4.6, -20.1); adb('logcat', '-c'); print(adb('shell', 'am', 'start', '-W', '-n', 'app.variometer/.MainActivity')); time.sleep(20); shot('1-live')
-size = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1]; W, H = map(int, size)
-def press(x, y): adb('shell', 'input', 'tap', str(int(W * x)), str(int(H * y))); time.sleep(1) # by position: the screen can't be read while the timer runs
+field(8.2, -4.6, -20.1); adb('logcat', '-c'); print(adb('shell', 'am', 'start', '-W', '-n', 'app.variometer/.MainActivity')); time.sleep(20); size = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1]; W, H = map(int, size)
+shot('1-live')
 press(.84, .90); time.sleep(4); field(12.2, -4.6, -18.1); time.sleep(3); field(8.2, -4.6, -20.1); time.sleep(3); press(.25, .83); shot('2-recording')
 adb('shell', 'input', 'swipe', '500', '1300', '500', '500'); time.sleep(1); shot('3-flags')
-press(.84, .90); time.sleep(3); tap('^Sessions$'); time.sleep(2); shot('4-sessions')
+press(.84, .90); time.sleep(3); tap('^Sessions$', (.35, .90)); time.sleep(2); shot('4-sessions')
 t = text(); print('Sessions screen:', t[:400])
 if 'field change' not in t: bad.append('The simulated field change was not flagged')
-tap(r'day \d'); time.sleep(3); shot('5-review')
+tap(r'day \d', (.3, .31)); time.sleep(3); shot('5-review')
 adb('shell', 'input', 'swipe', '500', '1300', '500', '700'); time.sleep(1); tap('^Note$'); shot('5b-note'); tap('^Amplify$'); time.sleep(4); shot('5c-amplified')
 # It plays in a loop now, and the screen can only be read while nothing moves. Leaving and coming back also proves it was saved.
-adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tap(r'day \d'); time.sleep(3); shot('5d-reopened')
-tap('^Export results$'); shot('6-export'); tap('^Save everything'); time.sleep(8); shot('7-saved')
+adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tap(r'day \d', (.3, .31)); time.sleep(3); shot('5d-reopened')
+tap('^Export results$', (.85, .135)); shot('6-export'); tap('^Save everything', (.5, .558)); time.sleep(8); shot('7-saved')
 f = adb('shell', 'ls', '-l', '/sdcard/Download/Variometer'); print(f)
 if '.zip' not in f: bad.append('No ZIP was saved')
 adb('shell', 'cp', '/sdcard/Download/Variometer/*.zip', '/sdcard/z.zip'); inside = adb('shell', 'unzip', '-l', '/sdcard/z.zip'); print(inside)
