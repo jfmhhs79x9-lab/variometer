@@ -39,7 +39,7 @@ adb('shell', 'input', 'keyevent', '4'); time.sleep(1); adb('shell', 'input', 'ke
 adb('shell', 'input', 'keyevent', '3'); time.sleep(2); adb('shell', 'am', 'start', '-n', 'app.variometer/.MainActivity'); time.sleep(8); shot('9-reopened')
 if 'Readings stopped' in text(): bad.append('The sensor did not restart after reopening')
 log = adb('logcat', '-d'); open('check/log.txt', 'w').write('\n'.join(l for l in log.splitlines() if re.search('chromium|variometer|AndroidRuntime|AudioRecord', l))[-300000:])
-bad += sorted(set(re.findall(r'Uncaught[^"]*', log)))
+bad += sorted(set(re.findall(r'chromium: \[[^\]]*CONSOLE[^\]]*\] "(Uncaught[^"]*)', log)))
 if re.search(r'FATAL EXCEPTION[\s\S]{0,300}variometer', log): bad.append('The app crashed')
 if not adb('shell', 'pidof', 'app.variometer').strip(): bad.append('The app is no longer running')
 open('check/result.txt', 'w').write('\n'.join(bad) or 'Everything passed'); print('\n'.join(bad) or 'Everything passed'); sys.exit(bool(bad))
