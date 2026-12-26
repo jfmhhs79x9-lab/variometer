@@ -38,10 +38,18 @@ t = text(); print('Sessions screen:', t[:400])
 if 'field change' not in t: bad.append('The simulated field change was not flagged')
 tap(r'day \d', (.3, .31)); time.sleep(3); shot('5-review')
 adb('shell', 'input', 'swipe', str(int(W * .2)), str(int(H * .62)), str(int(W * .5)), str(int(H * .62)), '700'); time.sleep(1); shot('5b-selected')
-for _ in range(5): # scroll until the button is on screen
-    if any(re.search('^Amplify this part$', label(n)) and int(re.findall(r'\d+', n.get('bounds'))[3]) < .84 * H and int(re.findall(r'\d+', n.get('bounds'))[1]) > 0 for n in nodes()): break
-    adb('shell', 'input', 'swipe', '500', '1300', '500', '900', '500'); time.sleep(1)
-tap('^Amplify this part$'); time.sleep(4); shot('5c-amplified')
+def dark_button():
+    """Centre of a full-width dark button, read from the screen's own pixels."""
+    raw = adb('exec-out', 'screencap', raw=True); w, h = int.from_bytes(raw[:4], 'little'), int.from_bytes(raw[4:8], 'little'); o = len(raw) - w * h * 4
+    ink = lambda x, y: all(abs(raw[o + (y * w + x) * 4 + i] - c) < 12 for i, c in enumerate((24, 35, 38)))
+    rows = [y for y in range(int(h * .1), int(h * .84), 4) if all(ink(int(w * x), y) for x in (.07, .2, .8, .93))]
+    return sum(rows) / len(rows) / h if len(rows) > 8 else None
+for _ in range(6):
+    y = dark_button()
+    if y: press(.12, y); break
+    adb('shell', 'input', 'swipe', '30', '1300', '30', '900', '500'); time.sleep(1)
+else: bad.append('The Amplify button never appeared')
+time.sleep(4); shot('5c-amplified')
 # It plays in a loop now, and the screen can only be read while nothing moves. Leaving and coming back also proves it was saved.
 adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tap(r'day \d', (.3, .31)); time.sleep(3); shot('5d-reopened')
 tap('^Export results$', (.85, .135)); shot('6-export'); tap('^Save everything', (.5, .558)); time.sleep(8); shot('7-saved')
