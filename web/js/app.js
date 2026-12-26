@@ -99,21 +99,22 @@ function frame(ms) {
   drawRoll($('roll'), { pts, sound, now, span: cfg.span, wall, marks, soundNote: rec ? (rec.s?.audio ? '' : 'Sound is off for this recording') : cfg.sound ? 'Sound appears here while recording' : 'Sound is off in Setup' });
   if (!problem) drawGlyph($('glyph'), latest?.d, trail, !!tracker.ev);
 }
+const put = (id, t) => { const e = $(id); t = String(t); if (e.textContent !== t) e.textContent = t; }; // touching unchanged text wakes the screen reader and costs battery
 function words() {
   const r = latest, fresh = lastPt && performance.now() / 1000 - lastPt.t < 2, hand = cfg.mode === 'handheld';
   $('readout').classList.toggle('hit', !!tracker.ev);
   if (r) {
-    $('bigCap').textContent = hand ? 'Change in total field' : 'Change from resting field';
-    const zeroing = r.state === 'zeroing'; $('bigUnit').textContent = zeroing ? '%' : 'µT';
-    $('big').textContent = zeroing ? Math.round(tracker.progress * 100) : r.change === null ? '…' : hand ? sign(r.dTotal) : r.change.toFixed(2);
-    $('bigSub').textContent = !fresh ? 'Readings stopped' : r.state === 'zeroing' ? `Setting zero, ${hand ? 'turn the phone slowly' : 'keep still'}` : r.state === 'moving' ? 'Phone is moving' : tracker.ev ? 'Something changed the field' : 'Steady';
-    $('stTotal').textContent = `${r.total.toFixed(1)} µT`;
-    $('stNoise').textContent = tracker.base ? `${(hand ? tracker.base.sTotal : Math.max(...tracker.base.s)).toFixed(2)} µT` : '–';
-    const k = pts.slice(-30); $('stRate').textContent = fresh && native ? `${Math.round(sensor.rate)} a second` : fresh && k.length > 5 ? `${((k.length - 1) / (k.at(-1).t - k[0].t)).toFixed(1)} a second` : '–';
-    $('stSlew').textContent = slew ? `${slew.toFixed(1)} µT/s` : '–';
+    put('bigCap', hand ? 'Change in total field' : 'Change from resting field');
+    const zeroing = r.state === 'zeroing'; put('bigUnit', zeroing ? '%' : 'µT');
+    put('big', zeroing ? Math.round(tracker.progress * 100) : r.change === null ? '…' : hand ? sign(r.dTotal) : r.change.toFixed(2));
+    put('bigSub', !fresh ? 'Readings stopped' : r.state === 'zeroing' ? `Setting zero, ${hand ? 'turn the phone slowly' : 'keep still'}` : r.state === 'moving' ? 'Phone is moving' : tracker.ev ? 'Something changed the field' : 'Steady');
+    put('stTotal', `${r.total.toFixed(1)} µT`);
+    put('stNoise', tracker.base ? `${(hand ? tracker.base.sTotal : Math.max(...tracker.base.s)).toFixed(2)} µT` : '–');
+    const k = pts.slice(-30); put('stRate', fresh && native ? `${Math.round(sensor.rate)} a second` : fresh && k.length > 5 ? `${((k.length - 1) / (k.at(-1).t - k[0].t)).toFixed(1)} a second` : '–');
+    put('stSlew', slew ? `${slew.toFixed(1)} µT/s` : '–');
   }
-  $('status').textContent = rec?.on ? 'Recording' : problem ? 'Sound only' : fresh ? 'Live' : 'Waiting for sensor';
-  if (rec?.on) $('recTime').textContent = fmt(rec.time);
+  put('status', rec?.on ? 'Recording' : problem ? 'Sound only' : fresh ? 'Live' : 'Waiting for sensor');
+  if (rec?.on) put('recTime', fmt(rec.time));
 }
 setInterval(() => { if (view === 'monitor' && !document.hidden) { if (native) return drawSpectrum($('spec'), fieldSpectrum(fast.t, fast.b, 1024), Math.round(1024 / Math.max(10, sensor.rate))); const l = pts.slice(-300).filter(p => p.state === 'ready'); drawSpectrum($('spec'), fieldSpectrum(l.map(p => p.t), l.map(p => p.total)), 25); } }, 1000);
 

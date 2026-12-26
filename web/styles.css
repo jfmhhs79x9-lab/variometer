@@ -35,7 +35,7 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--ink);flex:none}
 #glyph{height:92px}.side button{width:100%}
 .paper{margin-inline:-16px;background:var(--paper);border-block:1px solid var(--line)}
 @media(min-width:792px){.paper{margin-inline:0;border:1px solid var(--line)}}
-#roll{height:clamp(300px,calc(100dvh - 352px),520px)}#rvDetail{height:320px;touch-action:pan-y}#rvOver{height:84px;touch-action:pan-y;margin:12px 0}
+#roll{height:clamp(300px,calc(100vh - 352px),520px);height:clamp(300px,calc(100dvh - 352px),520px)}#rvDetail{height:320px;touch-action:pan-y}#rvOver{height:84px;touch-action:pan-y;margin:12px 0}
 #spec{height:140px;margin-top:8px}
 .row{display:flex;gap:8px;margin-top:12px;align-items:center}.row.wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #view-monitor .row{flex-wrap:wrap}
@@ -78,6 +78,6 @@ details{margin:10px 0}summary{min-height:44px;display:flex;align-items:center;cu
 #rvFlags .note{display:block;width:auto;padding:0 0 0 12px;text-decoration:underline;text-underline-offset:3px}
 #rvFlags .noteBox{grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:0 0 12px}#rvFlags .noteBox[hidden]{display:none}.noteBox>input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--paper);padding:0 10px}.noteBox label{display:flex;gap:8px;align-items:center}
 ::placeholder{color:var(--soft);opacity:1}
-dialog{width:min(100%,560px);max-width:none;margin:auto auto 0;border:0;border-top:1px solid var(--line);background:var(--case);color:var(--ink);padding:18px 16px calc(12px + env(safe-area-inset-bottom));max-height:90dvh;overflow:auto}dialog::backdrop{background:#000a}
+dialog{width:min(100%,560px);max-width:none;margin:auto auto 0;border:0;border-top:1px solid var(--line);background:var(--case);color:var(--ink);padding:18px 16px calc(12px + env(safe-area-inset-bottom));max-height:90vh;max-height:90dvh;overflow:auto}dialog::backdrop{background:#000a}
 dialog h2{margin:0 0 14px}dialog>button{width:100%;min-height:52px}dialog>button+.hint{margin:4px 0 14px}dialog .row button{flex:1;min-height:52px}#exStatus{min-height:24px}#blindDone{margin-bottom:12px}
 @media(min-width:620px){dialog{margin:auto;border:1px solid var(--line)}}
