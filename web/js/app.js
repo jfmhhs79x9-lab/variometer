@@ -1,0 +1,268 @@
+import { native, nativeInfo } from './native.js';
+import { FieldSensor, MotionGate, newCapture, hasMagnetometer, isIOS, isAndroid } from './sensors.js';
+import { FieldTracker, SoundAnalyser, SoundFlagger, fieldSpectrum } from './dsp.js';
+import { Recorder } from './recorder.js';
+import { drawThumb, drawRoll, drawGlyph, drawSpectrum, readColours } from './draw.js';
+import { initReview, openReview, closeReview, reviewing, paint, fmt } from './review.js';
+import { detectPhone, profile, tuneFrom } from './phone.js';
+import * as store from './store.js';
+
+const $ = id => document.getElementById(id);
+const cfg = { theme: 'auto', span: 30, mode: 'placed', sigma: 6, soundDb: 10, drift: true, sound: true, phone: null, tuned: null };
+try { Object.assign(cfg, JSON.parse(localStorage.variometer || '{}')); } catch { /* storage blocked: defaults are fine */ }
+const save = () => { try { localStorage.variometer = JSON.stringify(cfg); } catch { /* same */ } };
+
+const wall = Date.now() / 1000 - performance.now() / 1000;
+const clock = t => new Date((wall + t) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+let pts = [], sound = [], marks = [], trail = [], latest = null, problem = null, view = 'monitor', slew = 0, lastPt = null, busy = false, rec = null, tuning = null;
+
+/* ---------- Field ---------- */
+const tracker = new FieldTracker({ mode: cfg.mode, sigma: cfg.sigma, followDrift: cfg.drift });
+const fast = { t: [], b: [] }; // every reading, for the spectrum
+const gate = new MotionGate(); gate.start();
+const sensor = new FieldSensor((t, x, y, z) => {
+  if (problem) { problem = null; showNotice(); }
+  if (!lock && !document.hidden) wake();
+  const r = latest = tracker.push(t, x, y, z, gate.moving, gate.upIfNoGyro), p = { t, total: r.total, raw: [x, y, z], dx: null, dy: null, dz: null, dT: r.dTotal, state: r.state };
+  if (r.d) { [p.dx, p.dy, p.dz] = r.d; trail.push(r.d); if (trail.length > 20) trail.shift(); } else trail = [];
+  if (lastPt && r.d && lastPt.dx !== null && t - lastPt.t < 1.5) slew = Math.max(slew, Math.hypot(p.dx - lastPt.dx, p.dy - lastPt.dy, p.dz - lastPt.dz) / Math.max(0.05, t - lastPt.t));
+  if (r.state !== 'ready') slew = 0;
+  lastPt = p; pts.push(p); if (pts.length > 7000) pts.splice(0, 1000);
+  tuning?.field.push([t, x, y, z]);
+  rec?.field(t, r, x, y, z);
+  if (r.event) { rec?.fieldFlag(r.event); addFlag(r.event); }
+}, (why, detail) => { problem = why; console.warn('Magnetometer:', why, detail || ''); showNotice(); }, (t, x, y, z) => {
+  if (tracker.state !== 'ready') fast.t.length = fast.b.length = 0;
+  fast.t.push(t); fast.b.push(Math.hypot(x, y, z)); if (fast.t.length > 4000) { fast.t.splice(0, 2000); fast.b.splice(0, 2000); }
+  rec?.raw(t, x, y, z);
+});
+const startSensor = () => { sensor.start(); setTimeout(() => { if (!problem && !sensor.live && !document.hidden) { problem = 'silent'; showNotice(); } }, 4000); };
+
+/* ---------- Messages when the sensor is not available ---------- */
+const FLAG = 'chrome://flags/#enable-experimental-web-platform-features';
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function showNotice() {
+  const n = $('notice'); n.hidden = !problem; $('readout').hidden = !!problem; n.replaceChildren(); if (!problem) return checks();
+  const say = (h, ...body) => n.append(el('h2', { textContent: h }), ...body.map(b => typeof b === 'string' ? el('p', { textContent: b }) : b));
+  const also = 'Sound recording works without it.';
+  if (problem === 'missing' && isIOS()) say('iPhone keeps its magnetometer private', `Apple doesn't let any web page read it, in any browser. To see the field, open this page in Chrome on an Android phone. ${also}`);
+  else if (problem === 'missing' && isAndroid()) {
+    const copy = el('button', { textContent: 'Copy address', className: 'primary' });
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(FLAG); toast('Address copied'); } catch { toast('Press and hold the address to copy it'); } };
+    say('Turn on the magnetometer in Chrome', 'Chrome keeps it behind a switch that also turns on other unfinished web features, so turn it off again if other sites misbehave.', el('ol', {},
+      el('li', {}, 'Copy this address.', el('code', { textContent: FLAG }), copy), el('li', { textContent: 'Paste it into the address bar of a new Chrome tab.' }),
+      el('li', { textContent: 'Next to “Experimental Web Platform features”, change Default to Enabled, then tap Relaunch.' }), el('li', { textContent: 'Come back to this page.' })), also);
+  } else if (problem === 'missing') say('No magnetometer here', `Open this page in Chrome on an Android phone. ${also}`);
+  else if (problem === 'insecure') say('This page needs a secure address', 'Browsers only share sensors and the microphone with pages that start with https.');
+  else if (problem === 'blocked') say('Motion sensors are blocked for this page', `In Chrome, tap the icon left of the address, open Permissions, allow Motion sensors, then reload. ${also}`);
+  else if (problem === 'nohardware') native ? say('Android reports no magnetometer', `This phone doesn’t offer one to apps. ${also}`) : say('Chrome can’t reach the magnetometer', `Restart the phone and try once more. If your compass works but this doesn’t, use the Variometer Android app, which reads the sensor directly. ${also}`);
+  else { const b = el('button', { textContent: 'Try again', className: 'primary' }); b.onclick = () => { problem = null; showNotice(); startSensor(); }; say('The magnetometer isn’t answering', 'Close other apps that use the compass, then try again.', b); }
+  checks();
+}
+
+/* ---------- Flags ---------- */
+export function describe(f) {
+  if (f.kind === 'question') return 'Question asked'; if (f.kind === 'noise') return 'Known noise';
+  const len = `${Math.max(0.1, f.end - f.t).toFixed(1)} s`;
+  if (f.kind === 'sound') return `Sound ${Math.round(f.peak)} dB above background, ${len}`;
+  return `Field changed ${f.peak.toFixed(2)} µT, ${len}${f.moved ? '. Phone moved, so ignore it' : f.turn ? '. Could be the phone turning on the table' : f.lasting ? '. It stayed, so zero was reset' : ''}`;
+}
+function flagRow(f, when, go, changed) {
+  if (!f) return el('li', { className: 'empty' }, el('div', { textContent: 'Nothing stood out in this session.' }));
+  const text = el('span', { textContent: describe(f) }), main = el(go ? 'button' : 'div', go ? { onclick: go } : {}, el('span', { textContent: when }), text), li = el('li', {}, main);
+  const show = () => { li.className = f.moved || f.explained ? 'moved' : ''; text.textContent = describe(f); if (f.explained || f.note) text.append(el('i', { textContent: [f.explained ? 'Explained.' : '', f.note].filter(Boolean).join(' ') })); };
+  if (changed) {
+    const note = el('button', { textContent: 'Note', className: 'note' }), box = el('div', { className: 'noteBox', hidden: true });
+    const input = el('input', { value: f.note || '', maxLength: 200, placeholder: 'What did you hear or find?', ariaLabel: `Note for ${when}` }), tick = el('input', { type: 'checkbox', checked: !!f.explained });
+    input.onchange = () => { f.note = input.value.trim(); show(); changed(); }; tick.onchange = () => { f.explained = tick.checked; show(); changed(); };
+    input.onkeydown = e => { if (e.key === 'Enter') { input.blur(); note.click(); } };
+    note.onclick = () => { box.hidden = !box.hidden; note.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) input.focus(); };
+    box.append(input, el('label', {}, tick, 'Explained')); li.append(note, box);
+  }
+  show(); return li;
+}
+function addFlag(f) { marks.push(f); if (marks.length > 200) marks.shift(); listFlags(); }
+function listFlags() {
+  const l = marks.slice(-12).reverse();
+  $('flags').replaceChildren(...(l.length ? l.map(f => flagRow(f, clock(f.t))) : [el('li', { className: 'empty' }, el('div', { textContent: 'Changes that stand out from the background appear here.' }))]));
+}
+
+/* ---------- Live screen ---------- */
+const sign = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+let lastDraw = 0, lastText = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  if (ms - lastText > 200) { lastText = ms; words(); }
+  if (view !== 'monitor' || ms - lastDraw < (cfg.span > 60 ? 100 : 45)) return; lastDraw = ms;
+  const now = ms / 1000;
+  while (sound.length && sound[0].t < now - 610) sound.splice(0, 200);
+  drawRoll($('roll'), { pts, sound, now, span: cfg.span, wall, marks, soundNote: rec ? (rec.s?.audio ? '' : 'Sound is off for this recording') : cfg.sound ? 'Sound appears here while recording' : 'Sound is off in Setup' });
+  if (!problem) drawGlyph($('glyph'), latest?.d, trail, !!tracker.ev);
+}
+function words() {
+  const r = latest, fresh = lastPt && performance.now() / 1000 - lastPt.t < 2, hand = cfg.mode === 'handheld';
+  $('readout').classList.toggle('hit', !!tracker.ev);
+  if (r) {
+    $('bigCap').textContent = hand ? 'Change in total field' : 'Change from resting field';
+    const zeroing = r.state === 'zeroing'; $('bigUnit').textContent = zeroing ? '%' : 'µT';
+    $('big').textContent = zeroing ? Math.round(tracker.progress * 100) : r.change === null ? '…' : hand ? sign(r.dTotal) : r.change.toFixed(2);
+    $('bigSub').textContent = !fresh ? 'Readings stopped' : r.state === 'zeroing' ? `Setting zero, ${hand ? 'turn the phone slowly' : 'keep still'}` : r.state === 'moving' ? 'Phone is moving' : tracker.ev ? 'Something changed the field' : 'Steady';
+    $('stTotal').textContent = `${r.total.toFixed(1)} µT`;
+    $('stNoise').textContent = tracker.base ? `${(hand ? tracker.base.sTotal : Math.max(...tracker.base.s)).toFixed(2)} µT` : '–';
+    const k = pts.slice(-30); $('stRate').textContent = fresh && native ? `${Math.round(sensor.rate)} a second` : fresh && k.length > 5 ? `${((k.length - 1) / (k.at(-1).t - k[0].t)).toFixed(1)} a second` : '–';
+    $('stSlew').textContent = slew ? `${slew.toFixed(1)} µT/s` : '–';
+  }
+  $('status').textContent = rec?.on ? 'Recording' : problem ? 'Sound only' : fresh ? 'Live' : 'Waiting for sensor';
+  if (rec?.on) $('recTime').textContent = fmt(rec.time);
+}
+setInterval(() => { if (view === 'monitor' && !document.hidden) { if (native) return drawSpectrum($('spec'), fieldSpectrum(fast.t, fast.b, 1024), Math.round(1024 / Math.max(10, sensor.rate))); const l = pts.slice(-300).filter(p => p.state === 'ready'); drawSpectrum($('spec'), fieldSpectrum(l.map(p => p.t), l.map(p => p.total)), 25); } }, 1000);
+
+/* ---------- Recording ---------- */
+let lock; const wake = async () => { try { if (!document.hidden) { lock = true; lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } } catch { /* battery saver can refuse */ } };
+async function record() {
+  if (busy) return; if (tuning) return toast('Tuning is still running.'); if (!cfg.sound && problem) return toast('Nothing to record. Turn on Record sound in Setup.');
+  busy = true; $('recBtn').disabled = true; $('recBtn').textContent = 'Starting';
+  const r = new Recorder({ column: (t, bands) => sound.push({ t, bands }), flag: f => addFlag({ ...f, t: f.t + r.t0, end: f.end + r.t0 }),
+    level: l => { $('recLevel').textContent = l.clips ? 'Too loud at times' : `${Math.round(l.db)} dB`; $('recMeter').style.transform = `scaleX(${Math.max(0, Math.min(1, (l.db + 70) / 70))})`; }, stopped: why => stop(why) });
+  try {
+    await r.start({ sound: cfg.sound, soundDb: cfg.soundDb || cfg.tuned?.soundDb || 10, mode: cfg.mode });
+  } catch (e) {
+    const why = { NotAllowedError: 'Microphone access is blocked. Allow it in the page permissions', NotFoundError: 'No microphone was found', NotReadableError: 'Another app is using the microphone. Close it', SilentError: e.message }[e.name] || `Sound could not start (${e.message})`;
+    toast(`${why.replace(/\.$/, '')}${cfg.sound && !problem ? ', or turn off Record sound in Setup.' : '.'}`, 7000);
+    busy = false; $('recBtn').disabled = false; $('recBtn').textContent = 'Record'; return;
+  }
+  rec = r; busy = false; $('recBtn').hidden = true; $('recBtn').disabled = false; $('recBtn').textContent = 'Record'; $('stopBtn').hidden = false; $('recLive').hidden = false; $('recMeter').parentNode.hidden = !r.s.audio;
+  if (!r.s.audio) $('recLevel').textContent = 'Field only';
+  const on = r.s.audio && Object.entries({ echoCancellation: 'echo cancelling', noiseSuppression: 'noise reduction', autoGainControl: 'automatic gain' }).filter(([k]) => r.s.audio[k] === true).map(a => a[1]);
+  if (on?.length) toast(`This phone refuses to turn off ${on.join(' and ')}. The recording will include it.`, 7000);
+  wake();
+}
+async function stop(why) {
+  const r = rec; if (!r?.on) return;
+  $('stopBtn').disabled = true; if (tracker.ev) { const e = tracker.close(tracker.ev.end); r.fieldFlag(e); addFlag(e); }
+  await r.stop(); rec = null; $('stopBtn').disabled = false; $('stopBtn').hidden = $('recLive').hidden = true; $('recBtn').hidden = false;
+  toast(why ? `${why} Recording stopped and saved.` : 'Saved in Sessions'); if (view === 'sessions' && !reviewing()) listAll(); checks();
+}
+$('recBtn').onclick = record; $('stopBtn').onclick = () => stop();
+for (const [id, kind] of [['mkQ', 'question'], ['mkN', 'noise']]) $(id).onclick = () => { rec?.mark(kind); addFlag({ kind, t: performance.now() / 1000 }); };
+
+/* ---------- Sessions ---------- */
+async function listAll() {
+  $('review').hidden = true; $('listWrap').hidden = false;
+  let l; try { l = (await store.listSessions()).filter(s => s.id !== rec?.s?.id); } catch { $('usage').textContent = 'This browser is blocking storage, so sessions can’t be saved. Private tabs often do this.'; return; }
+  const u = await store.usage(); $('usage').textContent = `Kept only on this phone${u.usage ? `, using ${(u.usage / 1e6).toFixed(0)} MB` : ''}. Sound takes about 9 MB a minute.`;
+  $('sessions').replaceChildren(...(l.length ? l.map(s => {
+    const q = k => s.flags.filter(f => f.kind === k && !f.moved).length, n = (c, w) => c ? [`${c} ${w}${c > 1 ? 's' : ''}`] : [];
+    return el('li', {}, el('button', { onclick: () => show(s) }, ...(s.thumb ? [Object.assign(el('canvas'), { s, ariaHidden: 'true' })] : []), el('b', { textContent: s.name }), el('span', { textContent: [fmt(s.dur), ...n(q('field'), 'field change'), ...n(q('sound'), 'sound'), ...n(q('question'), 'question')].join(', ') })));
+  }) : [el('li', { className: 'empty', textContent: 'No sessions yet. Tap Record to make one.' })]));
+  thumbs();
+}
+const thumbs = () => document.querySelectorAll('#sessions canvas').forEach(c => drawThumb(c, c.s.thumb));
+async function show(s) { $('listWrap').hidden = true; $('review').hidden = false; scrollTo(0, 0); await openReview(s, flagRow, describe); }
+initReview({ onBack: listAll, onDelete: () => { listAll(); toast('Session deleted'); } });
+async function recover() { // finish sessions cut short by a crash or a closed tab
+  for (const s of await store.listSessions()) if (s.open && s.id !== rec?.s?.id) { s.open = false; if (s.audio?.frames) s.dur = s.audio.frames / s.audio.rate; if (s.audio?.frames || s.fieldRows) { s.name = `${s.name || 'Session'} (recovered)`; await store.putSession(s); } else await store.deleteSession(s.id); }
+}
+
+/* ---------- Shell ---------- */
+let tt; function toast(m, ms = 3500) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => { $('toast').textContent = ''; }, ms); }
+function go(v) {
+  view = v; for (const s of ['monitor', 'sessions', 'setup']) $('view-' + s).hidden = s !== v;
+  document.querySelectorAll('nav [data-view]').forEach(b => b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  closeReview(); if (v === 'sessions') listAll(); if (v === 'setup') checks(); scrollTo(0, 0);
+}
+document.querySelectorAll('nav [data-view]').forEach(b => { b.onclick = () => go(b.dataset.view); });
+function seg(id, key, fn) {
+  const all = [...$(id).children], mark = () => all.forEach(b => b.setAttribute('aria-pressed', String(cfg[key]) === b.dataset.v));
+  all.forEach(b => { b.onclick = () => { cfg[key] = key === 'span' ? +b.dataset.v : b.dataset.v; save(); mark(); fn?.(); }; }); mark();
+}
+const modeHint = () => { $('modeHint').textContent = cfg.mode === 'placed' ? 'Leave the phone still. Watches all three axes, and restarts the zero if the phone is nudged.' : 'Walk around with the phone. Watches total strength only, since turning the phone swings the axes.'; };
+seg('spanSeg', 'span'); seg('modeSeg', 'mode', () => { tracker.set({ mode: cfg.mode }); modeHint(); }); modeHint();
+$('zeroBtn').onclick = () => { if (tracker.ev) { const e = tracker.close(tracker.ev.end); rec?.fieldFlag(e); addFlag(e); } tracker.zero(); slew = 0; };
+for (const [id, key, fn] of [['setSigma', 'sigma', v => tracker.set({ sigma: v })], ['setSound', 'soundDb'], ['setDrift', 'drift', v => tracker.set({ followDrift: v })], ['setSoundOn', 'sound']]) {
+  const e = $(id), box = e.type === 'checkbox'; box ? e.checked = cfg[key] : e.value = cfg[key];
+  e.onchange = () => { cfg[key] = box ? e.checked : +e.value; save(); fn?.(cfg[key]); };
+}
+const dark = matchMedia('(prefers-color-scheme:dark)'), isRed = () => cfg.theme === 'auto' ? dark.matches : cfg.theme === 'red';
+function theme() {
+  if (cfg.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = cfg.theme;
+  $('themeBtn').textContent = isRed() ? 'Daylight' : 'Red light'; readColours(); native?.bars(isRed()); document.querySelector('meta[name=theme-color]').content = isRed() ? '#1a0405' : '#cfd8d8'; paint(); thumbs();
+}
+$('themeBtn').onclick = () => { cfg.theme = isRed() ? 'paper' : 'red'; save(); theme(); }; dark.onchange = theme; theme();
+
+/* ---------- This phone: profile and tuning ---------- */
+const TUNE_SEC = 30;
+function applyPhone() {
+  const p = profile(cfg.phone), t = cfg.tuned;
+  tracker.set({ minUT: t?.minUT ?? (p && !native ? p.step * 3 : 0.3) }); gate.limit = t?.accel ?? p?.accelLimit ?? 0.35;
+  const s = $('setSound'), had = s.querySelector('[value="0"]');
+  if (t?.soundDb) { if (!had) s.prepend(el('option', { value: '0' })); s.options[0].textContent = 'Tuned'; } else { had?.remove(); if (!cfg.soundDb) cfg.soundDb = 10; }
+  s.value = cfg.soundDb;
+}
+async function drawPhone() {
+  const p = profile(cfg.phone), t = cfg.tuned;
+  $('phTitle').textContent = p ? `${p.name} setup` : 'Tune to this phone'; $('phFacts').textContent = (native && nativeInfo.mag ? `Reading ${nativeInfo.magName} directly from Android. ` : '') + (p?.facts ?? 'Measures your sensor and microphone in the place you’ll use them, then sets the flag limits to match.');
+  $('phPick').hidden = !!p || !isAndroid();
+  let list = p?.prepare ?? [];
+  if (native) list = list.filter(([a]) => a !== 'Let Chrome run').map(([a, b]) => [a, b.replace(' Reload this page first so it’s ready offline.', '')]);
+  if (p) { let b; try { b = await navigator.getBattery(); } catch { /* not offered */ } if (b?.charging) list = [['Unplug the charger now', 'The phone says it is charging. The current through the battery makes a field of its own.'], ...list]; }
+  $('phSteps').replaceChildren(...list.map(([a, b]) => el('li', {}, el('b', { textContent: a }), el('span', { textContent: b }))));
+  $('phResult').textContent = !t ? 'Not tuned yet. Until then, standard limits are used.'
+    : `Tuned ${new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Sensor noise ${t.noise.toFixed(2)} µT. Flags field changes from ${t.minUT.toFixed(2)} µT${t.accel ? `, movement from ${t.accel.toFixed(2)} m/s²` : ''}${t.soundDb ? `, and sounds ${t.soundDb} dB above background` : '. Sound was not measured'}.`
+      + (t.busy ? ' This spot is magnetically busy. Move away from electronics and steel, then tune again.' : '') + (t.interrupted ? ' A loud sound interrupted the sound check. Tune again somewhere quieter for a better limit.' : '');
+  $('phReset').hidden = !t; $('tuneBtn').disabled = !!problem && !tuning; if (!tuning) $('tuneBtn').textContent = t ? 'Tune again' : 'Tune this phone';
+  $('phBanner').hidden = !p || !!t || !!problem; if (p) $('phBannerText').textContent = `${p.name} detected. A half-minute tuning sets it up for your phone.`;
+}
+async function tune() {
+  if (tuning) { tuning.cancel = true; return; }
+  if (rec?.on || busy) return toast('Stop the recording first.');
+  const job = tuning = { field: [] }, btn = $('tuneBtn'), wait = ms => new Promise(r => { setTimeout(r, ms); });
+  btn.textContent = 'Opening microphone'; let cap = null, loud = null, frames = 0;
+  try {
+    cap = newCapture(); let an, fl; // listens only; nothing is saved
+    const info = await cap.start(p => { if (!an) return; fl.push(frames / an.rate, p.length / an.rate, an.analyse(p).speech); frames += p.length; if (frames / an.rate > 5 && job.on) loud = Math.max(loud ?? 0, fl.over ?? 0); }, () => {});
+    an = new SoundAnalyser(info.rate); fl = new SoundFlagger(99);
+  } catch { cap = null; }
+  wake(); let fail = '';
+  for (let i = 4; i > 0 && !job.cancel; i--) { btn.textContent = `Put it down, starting in ${i}`; await wait(1000); }
+  job.field = []; job.on = true; gate.worst = 0; const t0 = performance.now();
+  while (!job.cancel) {
+    const k = (performance.now() - t0) / 1000 / TUNE_SEC; if (k >= 1) break;
+    btn.textContent = `Keep still and quiet, ${Math.round(k * 100)}%. Tap to cancel`;
+    if (gate.moving) { fail = 'The phone moved. Put it down and tune again.'; break; }
+    if (document.hidden) { fail = 'Keep this page on screen while tuning.'; break; }
+    await wait(200);
+  }
+  await cap?.stop(); const p = profile(cfg.phone), r = !fail && !job.cancel && tuneFrom(job.field, gate.seen ? gate.worst : null, loud, native ? 0 : p?.step, native ? 0.15 : 0.3);
+  tuning = null;
+  if (r) { cfg.tuned = { ...r, at: Date.now() }; if (r.soundDb) cfg.soundDb = 0; save(); applyPhone(); tracker.zero(); toast('Tuned to this phone'); }
+  else toast(job.cancel ? 'Tuning cancelled' : fail || 'Too few readings arrived. Check the magnetometer, then try again.', 5000);
+  drawPhone();
+}
+$('tuneBtn').onclick = tune;
+$('phReset').onclick = () => { cfg.tuned = null; if (!cfg.soundDb) cfg.soundDb = 10; save(); applyPhone(); drawPhone(); };
+$('phPick').onclick = () => { cfg.phone = 'redmi9'; save(); applyPhone(); drawPhone(); };
+$('phGo').onclick = () => go('setup');
+detectPhone().then(p => { if (p && cfg.phone !== p.id) { cfg.phone = p.id; cfg.tuned = null; save(); } applyPhone(); drawPhone(); });
+
+function checks() {
+  drawPhone();
+  const rows = [['Magnetometer', problem ? 'Not available' : sensor.live ? 'Live' : hasMagnetometer() ? 'Starting' : 'Not available'], ['Movement check', gate.gyro ? 'Gyroscope and accelerometer' : gate.seen ? 'Accelerometer' : 'No motion sensor, so nudges can look like field changes'],
+    ['Microphone', native || navigator.mediaDevices?.getUserMedia ? 'Asked for when you record' : 'Not available'], ['Works offline', native || navigator.serviceWorker?.controller ? 'Yes' : 'After the next visit']];
+  $('checks').replaceChildren(...rows.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))));
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (rec?.on) rec.away = performance.now(); return; }
+  if (!hasMagnetometer()) { /* nothing to restart */ } else if (!problem || problem === 'silent') { problem = null; startSensor(); }
+  if (rec?.on) { wake(); if (rec.away && performance.now() - rec.away > 1500) toast('The field isn’t measured while this page is hidden. Keep it on screen.', 6000); }
+});
+addEventListener('beforeunload', e => { if (rec?.on) e.preventDefault(); });
+addEventListener('resize', () => paint());
+listFlags(); go('monitor'); startSensor(); recover().catch(() => {}); requestAnimationFrame(frame);
+if (native) {
+  $('specHint').textContent = 'How strongly the total field repeats at each rate, from the last ten seconds or so.';
+  $('limitRate').textContent = 'This app reads every value the sensor offers, usually up to 100 a second, and averages them ten times a second for the chart. That catches magnets, steel, vehicles, lifts, motors starting and direct current. The 50 Hz hum of mains wiring is at the very edge of what it can sample, so it may show falsely or not at all.';
+  $('limitAndroid').textContent = 'Android removes the phone’s own magnetism first. When it updates that correction, all axes can jump at once with nothing nearby.';
+  $('limitSound').textContent = 'Sound comes from the least processed microphone source Android offers, with echo cancelling, noise reduction and automatic gain switched off. Each session lists what the phone confirmed. Filtering built into the microphone hardware can’t be undone.';
+  window.VN.back = () => { const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; } if (reviewing()) { $('backBtn').click(); return true; } if (view !== 'monitor') { go('monitor'); return true; } return false; };
+} else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

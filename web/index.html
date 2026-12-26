@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Variometer</title>
+<meta name="description" content="Live 3-axis magnetic field changes from your phone's own magnetometer, with an unprocessed EVP sound recorder on the same clock.">
+<meta name="theme-color" content="#cfd8d8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/fira-Light.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script>try{const t=JSON.parse(localStorage.variometer||'{}').theme;if(t&&t!=='auto')document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+<header class="top">
+  <h1>Variometer</h1>
+  <p id="status" role="status">Starting</p>
+  <button id="themeBtn" class="quiet">Red light</button>
+</header>
+
+<main>
+<section id="view-monitor" aria-label="Monitor">
+  <div id="phBanner" class="banner" hidden><p id="phBannerText"></p><button id="phGo">Set up</button></div>
+  <div id="notice" class="notice" hidden></div>
+
+  <div id="readout" class="readout">
+    <div>
+      <p class="cap" id="bigCap">Change from resting field</p>
+      <p class="big"><span id="big">…</span><small id="bigUnit">µT</small></p>
+      <p class="sub" id="bigSub">Waiting for the first reading</p>
+    </div>
+    <div class="side"><canvas id="glyph" role="img" aria-label="Direction of the change relative to the phone"></canvas><button id="zeroBtn">Set zero</button></div>
+  </div>
+
+  <div class="paper">
+    <canvas id="roll" role="img" aria-label="Scrolling chart of the three field axes, total field and sound"></canvas>
+  </div>
+  <div class="row">
+    <div class="seg" id="spanSeg" role="group" aria-label="Chart length"><button data-v="30">30 s</button><button data-v="120">2 min</button><button data-v="600">10 min</button></div>
+    <div class="seg" id="modeSeg" role="group" aria-label="How the phone is held"><button data-v="placed">Placed</button><button data-v="handheld">In hand</button></div>
+  </div>
+  <p class="hint" id="modeHint"></p>
+
+  <dl class="stats">
+    <div><dt>Total field</dt><dd id="stTotal">–</dd></div>
+    <div><dt>Sensor noise</dt><dd id="stNoise">–</dd></div>
+    <div><dt>Readings</dt><dd id="stRate">–</dd></div>
+    <div><dt>Fastest change</dt><dd id="stSlew">–</dd></div>
+  </dl>
+
+  <h2>Flags</h2>
+  <ul id="flags" class="flags"></ul>
+
+  <h2>Rhythm of the field</h2>
+  <p class="hint" id="specHint">How strongly the total field repeats at each rate, from the last 25 seconds or so.</p>
+  <canvas id="spec" role="img" aria-label="Spectrum of the total field from 0 to 5 hertz"></canvas>
+</section>
+
+<section id="view-sessions" aria-label="Sessions" hidden>
+  <div id="listWrap">
+    <h2 class="first">Sessions</h2>
+    <p class="hint" id="usage"></p>
+    <ul id="sessions" class="sessions"></ul>
+  </div>
+  <div id="review" hidden>
+    <div class="row head"><button id="backBtn" class="quiet">Back</button><button id="exportBtn" class="primary">Export results</button></div>
+    <input id="rvName" aria-label="Session name" maxlength="80">
+    <p id="rvFacts"></p>
+    <details><summary>Recording details</summary><p class="hint" id="rvMeta"></p></details>
+    <canvas id="rvOver" role="img" aria-label="Whole session. Drag to move the close-up."></canvas>
+    <div class="paper"><canvas id="rvDetail" role="img" aria-label="Close-up of sound and field. Drag across it to select a stretch."></canvas></div>
+    <div class="row transport">
+      <button id="rvPrev">Previous</button>
+      <button id="rvPlay" class="primary">Play</button>
+      <button id="rvNext">Next</button>
+    </div>
+    <div class="row">
+      <label>Speed <select id="rvSpeed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option></select></label>
+      <label>Louder <select id="rvBoost"><option value="0">Off</option><option value="6">+6 dB</option><option value="12">+12 dB</option><option value="24">+24 dB</option><option value="36">+36 dB</option></select></label>
+      <label>Close-up <select id="rvZoom"><option value="3">3 s</option><option value="8" selected>8 s</option><option value="20">20 s</option></select></label>
+    </div>
+    <p class="hint" id="rvSel">Drag across the close-up to loop a stretch. Louder only changes playback, never the file.</p>
+    <h2>Flags</h2>
+    <ul id="rvFlags" class="flags"></ul>
+    <h2>Blind check</h2>
+    <p class="hint" id="blindText"></p>
+    <div class="row"><button id="blindBtn">Start blind check</button></div>
+    <div class="row"><button id="rvDelete" class="danger">Delete session</button></div>
+  </div>
+</section>
+
+<section id="view-setup" aria-label="Setup" hidden>
+  <h2 class="first" id="phTitle">Tune to this phone</h2>
+  <p class="hint" id="phFacts"></p>
+  <button id="phPick" class="quiet" hidden>This is a Redmi 9</button>
+  <ol id="phSteps" class="steps"></ol>
+  <button id="tuneBtn" class="primary">Tune this phone</button>
+  <p class="hint" id="phResult"></p>
+  <button id="phReset" class="quiet" hidden>Go back to standard limits</button>
+  <h2>Status</h2>
+  <dl class="checks" id="checks"></dl>
+  <h2>Flags</h2>
+  <label class="set"><span>Field sensitivity<small>How far a change must stand above the sensor’s own noise: 4, 6 or 10 times.</small></span>
+    <select id="setSigma"><option value="4">High</option><option value="6">Normal</option><option value="10">Low</option></select></label>
+  <label class="set"><span>Sound sensitivity<small>How far speech-range sound must rise above the background: 6, 10 or 16 dB.</small></span>
+    <select id="setSound"><option value="6">High</option><option value="10">Normal</option><option value="16">Low</option></select></label>
+  <label class="set"><span>Follow slow drift<small>Lets zero move with temperature and slow daily change. Turn off to study slow changes.</small></span>
+    <input type="checkbox" id="setDrift"></label>
+  <h2>Recording</h2>
+  <label class="set"><span>Record sound<small>Turn off to log the field alone.</small></span><input type="checkbox" id="setSoundOn"></label>
+  <h2>Getting readings you can trust</h2>
+  <ul class="notes">
+    <li>Put the phone on wood or stone, away from laptops, speakers, chargers and steel furniture. Take off magnetic cases.</li>
+    <li>In Placed mode, leave it alone. Turning the phone by one degree shifts an axis by as much as 1 µT, so movement restarts the zero.</li>
+    <li>In the In hand mode, only total strength counts. Move slowly, and expect a few µT of wobble from the phone's own parts.</li>
+    <li>The phone's speaker and vibration motor contain magnets. This app stays silent while it measures, and headphones are best for playback.</li>
+    <li>Say your name, the place and the time at the start. Tap Question when you ask one, and Known noise when you hear a cause.</li>
+  </ul>
+  <h2>What this can and can't show</h2>
+  <ul class="notes">
+    <li id="limitRate">Chrome passes on real readings in µT, at most 10 a second, in steps of 0.01 µT. That catches magnets, steel, vehicles, lifts, motors starting and direct current. It cannot see the 50 or 60 Hz hum of mains wiring.</li>
+    <li id="limitAndroid">Android removes the phone's own magnetism before the browser sees it. When it updates that correction, all axes can jump at once with nothing nearby.</li>
+    <li id="limitSound">Sound is saved as the browser delivers it, with echo cancelling, noise reduction and automatic gain switched off. Each session lists what the phone confirmed. Some phones filter inside the microphone hardware, which no web app can undo.</li>
+    <li>A flag means something stood out from the background. It doesn't say what caused it. People easily hear words in noise, so listen before you suggest to others what it says.</li>
+  </ul>
+</section>
+</main>
+
+<div class="dock">
+  <p id="toast" role="status"></p>
+  <div id="recLive" hidden>
+    <p><b id="recTime">0:00</b><span class="meter"><i id="recMeter"></i></span><span id="recLevel"></span></p>
+    <button id="mkQ">Question</button><button id="mkN">Known noise</button>
+  </div>
+  <nav aria-label="Main"><button data-view="monitor">Monitor</button><button data-view="sessions">Sessions</button><button data-view="setup">Setup</button><span><button id="recBtn" class="rec">Record</button><button id="stopBtn" class="rec" hidden>Stop</button></span></nav>
+</div>
+<dialog id="exportSheet" aria-labelledby="exTitle">
+  <h2 id="exTitle">Export results</h2>
+  <button id="exShare" class="primary">Share or upload</button><p class="hint">Sends the report, tables and sound to Drive, WhatsApp, email or any app on your phone.</p>
+  <button id="exAll">Save everything as a ZIP</button><p class="hint">Report, full recording, field and flags in one file.</p>
+  <button id="exReport">Save the report</button><p class="hint">One web page with charts and playable clips. Opens on any phone or computer.</p>
+  <details><summary>Single files</summary><div class="row wrap">
+    <button id="exWav">Sound, WAV</button><button id="exClip">Selection, WAV</button><button id="exField">Field, CSV</button><button id="exFlags">Flags, CSV</button>
+  </div></details>
+  <p id="exStatus" role="status"></p><button id="exClose" class="quiet">Close</button>
+</dialog>
+<dialog id="blindSheet" aria-labelledby="blindStep">
+  <h2 id="blindStep"></h2>
+  <div id="blindAsk"><p>Did you hear a voice in that clip?</p><div class="row"><button id="blindYes">Voice</button><button id="blindNo">No voice</button></div><div class="row"><button id="blindPlay">Play again</button></div></div>
+  <div id="blindDone" hidden><p id="blindResult"></p></div>
+  <button id="blindClose" class="quiet">Stop</button>
+</dialog>
+<audio id="player" preload="auto"></audio>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
