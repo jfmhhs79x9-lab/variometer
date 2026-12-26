@@ -44,7 +44,7 @@ export class FieldSensor {
 
 /** Uses gyroscope (where there is one) and accelerometer to tell a real field change from the phone being nudged. */
 export class MotionGate {
-  constructor() { this.until = 0; this.seen = this.gyro = false; this.g = this.v = null; this.limit = 0.35; this.dev = this.worst = 0; }
+  constructor() { this.until = 0; this.seen = this.gyro = false; this.g = this.v = null; this.limit = 0.35; this.dev = 0; this.log = []; this.quiet = []; this.win = [0, 0]; this.useGyro = true; }
   start() {
     if (native) { bus.accel = (t, x, y, z) => this.feed([x, y, z], null); bus.gyro = (t, x, y, z) => this.feed(null, Math.hypot(x, y, z) * 57.3); return; }
     addEventListener('devicemotion', e => {
@@ -55,16 +55,23 @@ export class MotionGate {
   /** q: acceleration in m/s² with gravity, or null. turn: turning speed in degrees per second, or null. */
   feed(q, turn) {
       let moved = false;
-      if (turn !== null) { this.seen = this.gyro = true; moved = turn > 4; }
+      if (turn !== null && this.useGyro) { this.seen = this.gyro = true; moved = turn > 4; }
       if (q) {
         this.seen = true; const mix = (o, n, k) => o.map((p, i) => p + (n[i] - p) * k);
         this.v = this.v ? mix(this.v, q, 0.3) : q; this.g ??= q;
-        this.dev = Math.hypot(...this.v.map((p, i) => p - this.g[i])); this.worst = Math.max(this.worst, this.dev);
-        const m = this.dev > this.limit; moved ||= m;
+        this.dev = Math.hypot(...this.v.map((p, i) => p - this.g[i])); this.log.push(this.dev); if (this.log.length > 6000) this.log.splice(0, 3000);
+        this.learn(); const m = this.dev > this.level; moved ||= m;
         this.g = mix(this.g, this.v, m ? 0.1 : 0.01); // a slow reference, so a gentle tilt still shows
       }
       if (moved) this.until = performance.now() / 1000 + 0.8;
   }
+  /** Remembers the wobble of the calmest recent 3 seconds: that is the accelerometer's own noise, not movement. */
+  learn() {
+    const now = performance.now() / 1000; this.win[1] = Math.max(this.win[1], this.dev);
+    if (now - this.win[0] > 3) { if (this.win[0]) this.quiet.push(this.win[1]); if (this.quiet.length > 10) this.quiet.shift(); this.win = [now, 0]; }
+  }
+  /** The wobble that counts as movement. Never tighter than this phone's own noise allows. */
+  get level() { return Math.max(this.limit, this.quiet.length > 1 ? Math.min(0.6, 1.5 * Math.min(...this.quiet)) : 0.3); }
   get moving() { return performance.now() / 1000 < this.until; }
   /** Direction of gravity, given only when there is no gyroscope to rule out a flat turn. */
   get upIfNoGyro() { return this.g && !this.gyro ? this.g : null; }

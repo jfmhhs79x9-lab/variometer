@@ -166,6 +166,7 @@ async function recover() { // finish sessions cut short by a crash or a closed t
 }
 
 /* ---------- Shell ---------- */
+setInterval(() => { if (view === 'setup' && !document.hidden) status(); }, 1000);
 let tt; function toast(m, ms = 3500) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => { $('toast').textContent = ''; }, ms); }
 function go(v) {
   view = v; for (const s of ['monitor', 'sessions', 'setup']) $('view-' + s).hidden = s !== v;
@@ -195,7 +196,7 @@ $('themeBtn').onclick = () => { cfg.theme = isRed() ? 'paper' : 'red'; save(); t
 const TUNE_SEC = 30;
 function applyPhone() {
   const p = profile(cfg.phone), t = cfg.tuned;
-  tracker.set({ minUT: t?.minUT ?? (p && !native ? p.step * 3 : 0.3) }); gate.limit = t?.accel ?? p?.accelLimit ?? 0.35;
+  tracker.set({ minUT: t?.minUT ?? (p && !native ? p.step * 3 : 0.3) }); gate.limit = t?.accel ?? p?.accelLimit ?? 0.35; gate.useGyro = !p?.noGyro; if (p?.noGyro) gate.gyro = false;
   const s = $('setSound'), had = s.querySelector('[value="0"]');
   if (t?.soundDb) { if (!had) s.prepend(el('option', { value: '0' })); s.options[0].textContent = 'Tuned'; } else { had?.remove(); if (!cfg.soundDb) cfg.soundDb = 10; }
   s.value = cfg.soundDb;
@@ -226,15 +227,19 @@ async function tune() {
   } catch { cap = null; }
   wake(); let fail = '';
   for (let i = 4; i > 0 && !job.cancel; i--) { btn.textContent = `Put it down, starting in ${i}`; await wait(1000); }
-  job.field = []; job.on = true; gate.worst = 0; const t0 = performance.now();
+  const began = performance.now(), was = gate.limit; let t0 = began, bumps = 0; gate.limit = 0.6; // only a real bump counts while measuring the noise itself
+  job.field = []; job.on = true; gate.log = [];
   while (!job.cancel) {
     const k = (performance.now() - t0) / 1000 / TUNE_SEC; if (k >= 1) break;
     btn.textContent = `Keep still and quiet, ${Math.round(k * 100)}%. Tap to cancel`;
-    if (gate.moving) { fail = 'The phone moved. Put it down and tune again.'; break; }
+    if (gate.moving) { // start the half minute again by itself; give up only if it never settles
+      if (performance.now() - began > 120000) { fail = `The phone never settled. It felt ${gate.dev.toFixed(2)} m/s² of movement. Try a steadier surface.`; break; }
+      bumps++; btn.textContent = 'Felt a bump, starting over. Tap to cancel'; await wait(1000); job.field = []; gate.log = []; loud = null; t0 = performance.now(); continue;
+    }
     if (document.hidden) { fail = 'Keep this page on screen while tuning.'; break; }
     await wait(200);
   }
-  await cap?.stop(); const p = profile(cfg.phone), r = !fail && !job.cancel && tuneFrom(job.field, gate.seen ? gate.worst : null, loud, native ? 0 : p?.step, native ? 0.15 : 0.3);
+  gate.limit = was; await cap?.stop(); const p = profile(cfg.phone), r = !fail && !job.cancel && tuneFrom(job.field, gate.seen ? gate.log : null, loud, native ? 0 : p?.step, native ? 0.15 : 0.3);
   tuning = null;
   if (r) { cfg.tuned = { ...r, at: Date.now() }; if (r.soundDb) cfg.soundDb = 0; save(); applyPhone(); tracker.zero(); toast('Tuned to this phone'); }
   else toast(job.cancel ? 'Tuning cancelled' : fail || 'Too few readings arrived. Check the magnetometer, then try again.', 5000);
@@ -247,8 +252,10 @@ $('phGo').onclick = () => go('setup');
 detectPhone().then(p => { if (p && cfg.phone !== p.id) { cfg.phone = p.id; cfg.tuned = null; save(); } applyPhone(); drawPhone(); });
 
 function checks() {
-  drawPhone();
-  const rows = [['Magnetometer', problem ? 'Not available' : sensor.live ? 'Live' : hasMagnetometer() ? 'Starting' : 'Not available'], ['Movement check', gate.gyro ? 'Gyroscope and accelerometer' : gate.seen ? 'Accelerometer' : 'No motion sensor, so nudges can look like field changes'],
+  drawPhone(); status();
+}
+function status() {
+  const rows = [['Magnetometer', problem ? 'Not available' : sensor.live ? 'Live' : hasMagnetometer() ? 'Starting' : 'Not available'], ['Movement check', gate.gyro ? 'Gyroscope and accelerometer' : gate.seen ? `Accelerometer, feels ${gate.dev.toFixed(2)}, limit ${gate.level.toFixed(2)} m/s²` : 'No motion sensor, so nudges can look like field changes'],
     ['Microphone', native || navigator.mediaDevices?.getUserMedia ? 'Asked for when you record' : 'Not available'], ['Works offline', native || navigator.serviceWorker?.controller ? 'Yes' : 'After the next visit']];
   $('checks').replaceChildren(...rows.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))));
 }
