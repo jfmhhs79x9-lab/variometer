@@ -66,8 +66,9 @@ async function pcm(a, b) { // frames [a, b)
   return out;
 }
 function listFlags() { $('rvFlags').replaceChildren(...(S.flags.length ? S.flags.map(f => flagRow(f, fmt(f.t), () => jump(f), () => { store.putSession(S); facts(); })) : [flagRow(null)])); }
+const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function facts() {
-  const t = together(S); $('rvFacts').textContent = `${soundFlags(S).length} sounds and ${fieldFlags(S).length} field changes with no explanation yet.${t ? ` ${togetherText(t)}` : ''}`;
+  const t = together(S); $('rvFacts').textContent = `${many(soundFlags(S).length, 'sound')} and ${many(fieldFlags(S).length, 'field change')} with no explanation yet.${t ? ` ${togetherText(t)}` : ''}`;
   const n = soundFlags(S).length; $('blindBtn').disabled = !blindClips(S) || !url;
   $('blindText').textContent = S.blind ? blindText(S.blind) : n < 2 ? 'Needs at least two flagged sounds and some quiet stretches.' : 'Plays flagged sounds mixed with ordinary stretches, without saying which is which. People often hear voices in plain noise, and this shows whether your clips do better.';
 }

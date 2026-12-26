@@ -73,6 +73,7 @@ export class SoundFlagger {
     if (over >= this.th) {
       if (!this.ev) this.ev = { kind: 'sound', t, end: t + dt, peak: over };
       this.ev.end = t + dt; this.ev.peak = Math.max(this.ev.peak, over); this.run++;
+      if (t - this.ev.t > 10) { this.floor = db; return this.finish(); } // a lasting noise becomes the new background
       return null;
     }
     return this.ev && t - this.ev.end > 0.35 ? this.finish() : null;
