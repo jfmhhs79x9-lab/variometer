@@ -78,10 +78,18 @@
     </div>
     <div class="row">
       <label>Speed <select id="rvSpeed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option></select></label>
-      <label>Louder <select id="rvBoost"><option value="0">Off</option><option value="6">+6 dB</option><option value="12">+12 dB</option><option value="24">+24 dB</option><option value="36">+36 dB</option></select></label>
+      <label>All louder <select id="rvBoost"><option value="0">Off</option><option value="6">+6 dB</option><option value="12">+12 dB</option><option value="24">+24 dB</option><option value="36">+36 dB</option></select></label>
       <label>Close-up <select id="rvZoom"><option value="3">3 s</option><option value="8" selected>8 s</option><option value="20">20 s</option></select></label>
     </div>
-    <p class="hint" id="rvSel">Drag across the close-up to loop a stretch. Louder only changes playback, never the file.</p>
+    <p class="hint" id="rvSel">Drag across the close-up to pick a part. You can loop it or amplify it.</p>
+    <button id="ampAdd" class="primary" hidden>Amplify this part</button>
+    <div id="ampBox" class="amp" hidden>
+      <p><label for="ampGain">Amplifier</label><b id="ampText"></b></p>
+      <input type="range" id="ampGain" min="0" max="60" step="1">
+      <div class="row"><button id="ampPlain">Hear original</button><button id="ampAuto">Auto</button><button id="ampRemove">Remove</button></div>
+      <p class="hint">Start with the volume low. This only makes the part louder, so hiss grows too. Your recording is never changed.</p>
+    </div>
+    <div id="ampListWrap" hidden><h2>Amplified parts</h2><ul id="ampList" class="flags"></ul></div>
     <h2>Flags</h2>
     <ul id="rvFlags" class="flags"></ul>
     <h2>Blind check</h2>
@@ -142,7 +150,7 @@
   <button id="exAll">Save everything as a ZIP</button><p class="hint">Report, full recording, field and flags in one file.</p>
   <button id="exReport">Save the report</button><p class="hint">One web page with charts and playable clips. Opens on any phone or computer.</p>
   <details><summary>Single files</summary><div class="row wrap">
-    <button id="exWav">Sound, WAV</button><button id="exClip">Selection, WAV</button><button id="exField">Field, CSV</button><button id="exFlags">Flags, CSV</button>
+    <button id="exWav">Sound, WAV</button><button id="exClip">Selection, WAV</button><button id="exLoud">Amplified part, WAV</button><button id="exField">Field, CSV</button><button id="exFlags">Flags, CSV</button>
   </div></details>
   <p id="exStatus" role="status"></p><button id="exClose" class="quiet">Close</button>
 </dialog>

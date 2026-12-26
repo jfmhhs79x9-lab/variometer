@@ -1,7 +1,7 @@
 // Playback, close listening and export for one saved session.
 import { native, saveNative } from './native.js';
 import * as store from './store.js';
-import { SoundAnalyser, from24, wavHeader } from './dsp.js';
+import { SoundAnalyser, from24, floatTo24, wavHeader, amplify, autoGain, MAX_DB } from './dsp.js';
 import { drawDetail, drawOverview, picture } from './draw.js';
 import { together, togetherText, blindClips, blindText, fieldFlags, soundFlags, LEN } from './analysis.js';
 import { zip } from './zip.js';
@@ -9,7 +9,7 @@ import { buildReport } from './report.js';
 import { CHUNK, PEAK, ROW } from './recorder.js';
 
 const $ = id => document.getElementById(id), player = $('player');
-let S, pts, peaks, view, sel, cols, wave, head = 0, url, gain, actx, cache = new Map(), job = 0, raf = 0, flagRow, zoom = 8;
+let S, pts, peaks, view, sel, cols, wave, head = 0, url, gain, actx, cache = new Map(), job = 0, raf = 0, flagRow, zoom = 8, blobs = [], area = null, plain = false, done = new Map();
 
 export const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60), h = Math.floor(m / 60), q = String(Math.floor(s % 60)).padStart(2, '0'); return h ? `${h}:${String(m % 60).padStart(2, '0')}:${q}` : `${m}:${q}`; };
 const rate = () => S.audio.rate, dur = () => Math.max(0.1, S.dur);
@@ -27,9 +27,9 @@ export async function openReview(session, makeRow, words) {
   const has = S.audio?.frames > 0;
   if (has) {
     const pk = await store.getChunks(S.id, 'peaks'); peaks = new Int16Array(pk.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of pk) { peaks.set(a, o); o += a.length; }
-    const blobs = await store.getChunks(S.id, 'audio'), bytes = blobs.reduce((n, b) => n + b.size, 0);
-    url = URL.createObjectURL(new Blob([wavHeader(rate(), bytes), ...blobs, ...(bytes & 1 ? [new Uint8Array(1)] : [])], { type: 'audio/wav' })); player.src = url;
-  } else peaks = null;
+    blobs = await store.getChunks(S.id, 'audio'); S.areas ??= []; await tuneIn();
+  } else { peaks = null; S.areas ??= []; }
+  area = null; plain = false; listAreas();
   $('rvMeta').textContent = meta();
   for (const id of ['rvPlay', 'rvSpeed', 'rvBoost', 'exWav']) $(id).disabled = !has;
   $('exField').disabled = !pts.length; $('exFlags').disabled = !S.flags.length; $('rvPrev').disabled = $('rvNext').disabled = !S.flags.length;
@@ -37,7 +37,7 @@ export async function openReview(session, makeRow, words) {
   showSel(); await load();
 }
 export function closeReview() {
-  player.pause(); cancelAnimationFrame(raf); raf = 0; job++; if (url) { player.removeAttribute('src'); URL.revokeObjectURL(url); url = null; } cache.clear(); S = null; $('rvPlay').textContent = 'Play';
+  player.pause(); cancelAnimationFrame(raf); raf = 0; job++; if (url) { player.removeAttribute('src'); URL.revokeObjectURL(url); url = null; } cache.clear(); done.clear(); blobs = []; area = null; S = null; $('rvPlay').textContent = 'Play';
 }
 export const reviewing = () => S;
 
@@ -65,7 +65,42 @@ async function pcm(a, b) { // frames [a, b)
   }
   return out;
 }
-function listFlags() { $('rvFlags').replaceChildren(...(S.flags.length ? S.flags.map(f => flagRow(f, fmt(f.t), () => jump(f), () => { store.putSession(S); facts(); })) : [flagRow(null)])); }
+/* ---------- Amplified parts. The recording itself is never changed: a second copy is made for listening. ---------- */
+const LONGEST = 60, asWav = parts => { const n = parts.reduce((t, b) => t + b.size, 0); return new Blob([wavHeader(rate(), n), ...parts, ...(n & 1 ? [new Uint8Array(1)] : [])], { type: 'audio/wav' }); };
+async function loud(x) { // one amplified stretch, kept so that it is only worked out once per setting
+  const key = `${x.a}/${x.b}/${x.db}`; if (done.has(key)) return done.get(key);
+  const from = Math.round(x.a * rate()), r = { from, pcm: amplify(await pcm(from, Math.min(S.audio.frames, Math.round(x.b * rate()))), x.db, rate()) };
+  done.set(key, r); if (done.size > 6) done.delete(done.keys().next().value); return r;
+}
+async function heard(a, b) { // like pcm(), but as it sounds with the amplified parts
+  const out = await pcm(a, b); if (plain) return out;
+  for (const x of S.areas) { if (x.b * rate() <= a || x.a * rate() >= b) continue; const l = await loud(x), s = Math.max(a, l.from), e = Math.min(b, l.from + l.pcm.length); if (e > s) out.set(l.pcm.subarray(s - l.from, e - l.from), s - a); }
+  return out;
+}
+let turn = 0;
+/** Gives the player the right copy and carries on from the same moment. */
+async function tuneIn() {
+  const my = ++turn, me = S, parts = blobs.slice();
+  if (!plain) for (const c of new Set(S.areas.flatMap(x => { const o = []; for (let i = Math.floor(x.a * rate() / CHUNK); i <= Math.floor((x.b * rate() - 1) / CHUNK); i++) o.push(i); return o; }))) {
+    if (!parts[c]) continue; const d = await heard(c * CHUNK, c * CHUNK + parts[c].size / 3); if (S !== me || my !== turn) return; parts[c] = new Blob([floatTo24(d)]);
+  }
+  const on = !player.paused, old = url; url = URL.createObjectURL(asWav(parts)); player.src = url; player.currentTime = head; if (old) URL.revokeObjectURL(old);
+  if (on) { player.playbackRate = +$('rvSpeed').value; await player.play().catch(() => {}); }
+}
+async function refresh() { store.putSession(S); listAreas(); await tuneIn(); if (S) await load(); }
+export async function addArea(a, b) {
+  a = Math.max(0, a); b = Math.min(dur(), b, a + LONGEST); const f = Math.round(a * rate());
+  const x = { a, b, db: autoGain(await pcm(f, Math.round(b * rate()))) };
+  S.areas = [...S.areas.filter(y => y.b <= a || y.a >= b), x].sort((p, q) => p.a - q.a); plain = false; await openArea(x, true);
+}
+async function openArea(x, fresh) { area = x; sel = { a: x.a, b: x.b }; showSel(); if (fresh) await refresh(); else listAreas(); setView(x.a - Math.max(0, zoom - (x.b - x.a)) / 2); seek(x.a); play(); $('rvOver').scrollIntoView({ block: 'nearest' }); }
+function listAreas() {
+  const mk = (t, p, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
+  $('ampBox').hidden = !area; if (area) { $('ampGain').value = area.db; $('ampText').textContent = `+${area.db} dB`; }
+  $('ampPlain').textContent = plain ? 'Hear amplified' : 'Hear original'; $('ampListWrap').hidden = !S.areas.length;
+  $('ampList').replaceChildren(...S.areas.map(x => mk('li', {}, mk('button', { onclick: () => openArea(x) }, mk('span', { textContent: fmt(x.a) }), mk('span', { textContent: `${(x.b - x.a).toFixed(1)} s, amplified +${x.db} dB` })))));
+}
+function listFlags() { $('rvFlags').replaceChildren(...(S.flags.length ? S.flags.map(f => flagRow(f, fmt(f.t), () => jump(f), () => { store.putSession(S); facts(); }, f.end && S.audio?.frames ? () => addArea(f.t - 0.4, f.end + 0.6) : null)) : [flagRow(null)])); }
 const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function facts() {
   const t = together(S); $('rvFacts').textContent = `${many(soundFlags(S).length, 'sound')} and ${many(fieldFlags(S).length, 'field change')} with no explanation yet.${t ? ` ${togetherText(t)}` : ''}`;
@@ -73,10 +108,10 @@ function facts() {
   $('blindText').textContent = S.blind ? blindText(S.blind) : n < 2 ? 'Needs at least two flagged sounds and some quiet stretches.' : 'Plays flagged sounds mixed with ordinary stretches, without saying which is which. People often hear voices in plain noise, and this shows whether your clips do better.';
 }
 async function load() { const my = ++job, r = await close(view); if (my === job && S) { ({ cols, wave } = r); paint(); } }
-async function close(v) { // sound picture and waveform for one stretch
+async function close(v, asHeard = true) { // sound picture and waveform for one stretch
   let cols = null, wave = null;
   if (S.audio?.frames) {
-    const a = Math.round(v.a * rate()), b = Math.round(v.b * rate()), d = await pcm(a, b);
+    const a = Math.round(v.a * rate()), b = Math.round(v.b * rate()), d = await (asHeard ? heard : pcm)(a, b);
     const W = Math.min(480, Math.round($('rvDetail').clientWidth) || 360), an = new SoundAnalyser(rate()), per = d.length / W;
     cols = Array.from({ length: W }, (_, i) => an.analyse(d, Math.max(0, Math.min(d.length - 2048, Math.round(i * per - 1024 + per / 2)))).bands);
     wave = new Float32Array(W * 2); for (let i = 0; i < W; i++) { let lo = 0, hi = 0; for (let k = Math.floor(i * per); k < (i + 1) * per && k < d.length; k++) { if (d[k] < lo) lo = d[k]; if (d[k] > hi) hi = d[k]; } wave[2 * i] = lo; wave[2 * i + 1] = hi; }
@@ -85,20 +120,22 @@ async function close(v) { // sound picture and waveform for one stretch
 }
 export function paint() {
   if (!S) return;
-  const o = { peaks, pts, dur: dur(), view, head, marks: S.flags, cols, wave, sel, wall: S.start / 1000, hasSound: !!S.audio?.frames };
+  const o = { peaks, pts, dur: dur(), view, head, marks: S.flags, cols, wave, sel, areas: S.areas, wall: S.start / 1000, hasSound: !!S.audio?.frames };
   drawOverview($('rvOver'), o); drawDetail($('rvDetail'), o);
 }
 function setView(a) { const w = Math.min(zoom, dur()); a = Math.max(0, Math.min(dur() - w, a)); view = { a, b: a + w }; load(); }
 function seek(t) { head = Math.max(0, Math.min(dur(), t)); if (url) player.currentTime = head; if (head < view.a || head > view.b) setView(head - zoom * 0.15); else paint(); }
-function jump(f) { sel = null; showSel(); setView(f.t - zoom * 0.25); seek(Math.max(0, f.t - 1)); if (url) play(); $('rvOver').scrollIntoView({ block: 'nearest' }); }
+function jump(f) { sel = area = null; listAreas(); showSel(); setView(f.t - zoom * 0.25); seek(Math.max(0, f.t - 1)); if (url) play(); $('rvOver').scrollIntoView({ block: 'nearest' }); }
 function showSel() {
-  $('exClip').disabled = !sel || !url;
-  $('rvSel').textContent = sel ? `Looping ${(sel.b - sel.a).toFixed(1)} s from ${fmt(sel.a)}. Tap the close-up to clear.` : 'Drag across the close-up to loop a stretch. Louder only changes playback, never the file.';
+  $('exClip').disabled = !sel || !url; $('exLoud').disabled = !area; $('ampAdd').hidden = !sel || !url || !!area;
+  $('rvSel').textContent = sel ? `Looping ${(sel.b - sel.a).toFixed(1)} s from ${fmt(sel.a)}. Tap the close-up to clear.` : 'Drag across the close-up to pick a part. You can loop it or amplify it.';
 }
 
+/** "Whole session louder" pauses inside an amplified part, which already has its own level. */
+function level() { const t = player.currentTime, inside = !plain && S?.areas.some(x => t >= x.a - 0.03 && t < x.b); if (gain) gain.gain.setTargetAtTime(inside ? 1 : 10 ** ($('rvBoost').value / 20), actx.currentTime, 0.005); }
 async function ready() {
   if (!gain) { actx = new AudioContext(); gain = actx.createGain(); actx.createMediaElementSource(player).connect(gain).connect(actx.destination); }
-  gain.gain.value = 10 ** ($('rvBoost').value / 20); await actx.resume();
+  level(); await actx.resume();
 }
 async function play() {
   await ready();
@@ -108,7 +145,7 @@ async function play() {
 function tick() {
   if (!S || player.paused) { $('rvPlay').textContent = 'Play'; return; }
   if (sel && player.currentTime >= sel.b) player.currentTime = sel.a;
-  head = player.currentTime; if (head > view.b || head < view.a) setView(head); else paint();
+  level(); head = player.currentTime; if (head > view.b || head < view.a) setView(head); else paint();
   raf = requestAnimationFrame(tick);
 }
 
@@ -120,7 +157,13 @@ const iso = t => new Date(S.start + t * 1000).toISOString(), num = (v, n = 3) =>
 export function initReview({ onBack, onDelete }) {
   $('rvPlay').onclick = () => { if (player.paused) play(); else player.pause(); };
   $('rvSpeed').onchange = e => { player.playbackRate = +e.target.value; };
-  $('rvBoost').onchange = e => { if (gain) gain.gain.value = 10 ** (e.target.value / 20); };
+  $('rvBoost').onchange = level;
+  $('ampAdd').onclick = () => { const s = sel; addArea(s.a, s.b); };
+  $('ampGain').max = MAX_DB; $('ampGain').oninput = e => { $('ampText').textContent = `+${e.target.value} dB`; };
+  $('ampGain').onchange = e => { area.db = +e.target.value; plain = false; refresh(); };
+  $('ampAuto').onclick = async () => { const x = area; x.db = autoGain(await pcm(Math.round(x.a * rate()), Math.round(x.b * rate()))); plain = false; refresh(); };
+  $('ampPlain').onclick = async () => { plain = !plain; listAreas(); await tuneIn(); load(); };
+  $('ampRemove').onclick = () => { S.areas = S.areas.filter(x => x !== area); area = null; showSel(); refresh(); };
   $('rvZoom').onchange = e => { zoom = +e.target.value; setView(head - zoom * 0.3); };
   const step = dir => { const l = dir > 0 ? S.flags.filter(f => f.t > head + 1.05) : S.flags.filter(f => f.t < head - 0.2); const f = dir > 0 ? l[0] : l.at(-1); if (f) jump(f); };
   $('rvNext').onclick = () => step(1); $('rvPrev').onclick = () => step(-1);
@@ -136,8 +179,8 @@ export function initReview({ onBack, onDelete }) {
   ov.onpointerdown = e => { ov.setPointerCapture(e.pointerId); go(e); }; ov.onpointermove = e => { if (ov.hasPointerCapture(e.pointerId)) go(e); };
   let from = null; const tm = e => view.a + at(dt, e) * (view.b - view.a);
   dt.onpointerdown = e => { dt.setPointerCapture(e.pointerId); from = tm(e); };
-  dt.onpointermove = e => { if (from === null) return; const t = tm(e); if (Math.abs(t - from) > 0.12) { sel = { a: Math.min(t, from), b: Math.max(t, from) }; paint(); } };
-  dt.onpointerup = e => { if (from === null) return; const t = tm(e); if (Math.abs(t - from) <= 0.12) { sel = null; seek(t); } else seek(sel.a); from = null; showSel(); };
+  dt.onpointermove = e => { if (from === null) return; const t = tm(e); if (Math.abs(t - from) > 0.12) { if (area) { area = null; listAreas(); } sel = { a: Math.min(t, from), b: Math.max(t, from) }; paint(); } };
+  dt.onpointerup = e => { if (from === null) return; const t = tm(e); if (Math.abs(t - from) <= 0.12) { const hit = S.areas.find(x => t >= x.a && t <= x.b && x !== area); from = null; if (hit) return openArea(hit); sel = area = null; listAreas(); seek(t); } else seek(sel.a); from = null; showSel(); };
   dt.onpointercancel = () => { from = null; showSel(); paint(); };
   const sheet = $('exportSheet'), say = t => { $('exStatus').textContent = t; };
   $('exportBtn').onclick = () => { ready1 = null; $('exShare').textContent = 'Share or upload'; $('exShare').hidden = !native && !navigator.canShare; say(''); sheet.showModal(); };
@@ -150,6 +193,7 @@ export function initReview({ onBack, onDelete }) {
   run('exAll', async () => {
     say('Building the report'); const files = [[`${stem()}/report.html`, await report()], [`${stem()}/flags.csv`, flagsCsv()], [`${stem()}/session.json`, new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })]];
     if (pts.length) files.push([`${stem()}/field.csv`, fieldCsv()]); if (url) files.push([`${stem()}/sound.wav`, await wav()]);
+    for (const x of S.areas) files.push([`${stem()}/amplified-${x.a.toFixed(1)}s-plus${x.db}dB.wav`, await loudWav(x)]);
     if (S.rawRows) files.push([`${stem()}/field-every-reading.csv`, await rawCsv()]);
     await download(await zip(files, k => say(`Packing ${Math.round(k * 100)}%`)), `${stem()}.zip`); say(SAVED);
   });
@@ -168,6 +212,7 @@ export function initReview({ onBack, onDelete }) {
   });
   run('exWav', async () => { await download(await wav(), stem() + '.wav'); });
   run('exClip', async () => { await download(await clip(sel.a, sel.b), `${stem()}-clip-${sel.a.toFixed(1)}s.wav`); });
+  run('exLoud', async () => { await download(await loudWav(area), `${stem()}-amplified-${area.a.toFixed(1)}s-plus${area.db}dB.wav`); });
   run('exField', () => download(fieldCsv(), stem() + '-field.csv'));
   run('exFlags', () => download(flagsCsv(), stem() + '-flags.csv'));
 
@@ -175,8 +220,9 @@ export function initReview({ onBack, onDelete }) {
   const bs = $('blindSheet'); let q, at1, stopAt;
   const step1 = () => { $('blindStep').textContent = `Clip ${at1 + 1} of ${q.length}`; $('blindAsk').hidden = false; $('blindDone').hidden = true; hear(); };
   const hear = async () => { clearTimeout(stopAt); player.pause(); await ready(); player.playbackRate = 1; player.currentTime = q[at1].t; await player.play().catch(() => {}); stopAt = setTimeout(() => player.pause(), LEN * 1000); };
-  $('blindBtn').onclick = () => { q = blindClips(S); if (!q) return; at1 = 0; $('blindResult').textContent = ''; $('blindClose').textContent = 'Stop'; bs.showModal(); step1(); };
-  $('blindPlay').onclick = hear; bs.onclose = () => { clearTimeout(stopAt); player.pause(); };
+  $('blindBtn').onclick = async () => { q = blindClips(S); if (!q) return; at1 = 0; plain = true; listAreas(); await tuneIn(); // amplified parts would give the answer away
+     $('blindResult').textContent = ''; $('blindClose').textContent = 'Stop'; bs.showModal(); step1(); };
+  $('blindPlay').onclick = hear; bs.onclose = async () => { clearTimeout(stopAt); player.pause(); plain = false; if (S) { listAreas(); await tuneIn(); load(); } };
   const answer = yes => () => {
     q[at1].yes = yes; if (++at1 < q.length) return step1();
     clearTimeout(stopAt); player.pause(); S.blind = { n: q.length / 2, real: q.filter(c => c.real && c.yes).length, plain: q.filter(c => !c.real && c.yes).length };
@@ -187,7 +233,8 @@ export function initReview({ onBack, onDelete }) {
 
 /* ---------- Files ---------- */
 let ready1 = null;
-const wav = async () => (await fetch(url)).blob();
+const wav = async () => asWav(blobs); // always the untouched recording
+const loudWav = async x => asWav([new Blob([floatTo24((await loud(x)).pcm)])]);
 async function clip(from, to) { // copies the stored bytes, so the clip is identical to the original
   const a = Math.round(from * rate()), b = Math.min(S.audio.frames, Math.round(to * rate())), parts = [];
   for (let c = Math.floor(a / CHUNK); c * CHUNK < b; c++) { const bl = await store.getChunk(S.id, 'audio', c); parts.push(bl.slice(Math.max(0, a - c * CHUNK) * 3, (b - c * CHUNK) * 3)); }
@@ -203,8 +250,12 @@ async function report() {
   // Flags with a note come first, then the strongest unexplained ones.
   const pick = S.flags.filter(f => f.end && !f.moved).sort((a, b) => !!b.note - !!a.note || !!a.explained - !!b.explained || b.peak * (b.kind === 'field' ? 4 : 1) - a.peak * (a.kind === 'field' ? 4 : 1)).slice(0, 10).sort((a, b) => a.t - b.t);
   for (const f of pick) {
-    const w = Math.min(dur(), Math.max(4, f.end - f.t + 2)), a = Math.max(0, Math.min(dur() - w, f.t - 1)), v = { a, b: a + w }, c = await close(v);
+    const w = Math.min(dur(), Math.max(4, f.end - f.t + 2)), a = Math.max(0, Math.min(dur() - w, f.t - 1)), v = { a, b: a + w }, c = await close(v, false);
     items.push({ when: fmt(f.t), what: describe(f), note: [f.explained ? 'Explained.' : '', f.note].filter(Boolean).join(' '), image: picture(760, 340, cv => drawDetail(cv, { ...base, ...c, view: v, head: -9 })), clip: S.audio?.frames ? await clip(a, Math.min(a + Math.min(w, 8), dur())) : null });
+  }
+  for (const x of S.areas.slice(0, 8)) {
+    const v = { a: x.a, b: Math.max(x.b, x.a + 0.2) }, was = plain; plain = false; const c = await close(v); plain = was;
+    items.push({ when: fmt(x.a), what: `Amplified +${x.db} dB, ${(x.b - x.a).toFixed(1)} s. Nothing else was changed`, image: picture(760, 340, cv => drawDetail(cv, { ...base, ...c, view: v, head: -9 })), loud: await loudWav({ ...x, b: Math.min(x.b, x.a + 20) }), clip: await clip(x.a, Math.min(x.b, x.a + 20)) });
   }
   const ok = pts.filter(p => p.st === 2).map(p => p.total);
   return buildReport({

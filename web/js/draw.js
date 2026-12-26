@@ -158,7 +158,11 @@ export function drawSpectrum(cv, sp, wait) {
 
 /* ---------- Review ---------- */
 
-export function drawOverview(cv, { peaks, pts, dur, view, head, marks }) {
+/** Bands that show which parts are amplified. */
+function bands(g, areas, x, h, w) {
+  for (const a of areas || []) { const l = x(a.a), r = x(a.b); if (r < 0 || l > w) continue; g.fillStyle = C.shade; g.fillRect(l, 0, r - l, h); g.fillStyle = C.z; g.fillRect(l, h - 4, Math.max(3, r - l), 4); if (r - l > 60) text(g, `+${a.db} dB`, Math.max(l, 0) + 6, h - 10, C.z); }
+}
+export function drawOverview(cv, { peaks, pts, dur, view, head, marks, areas }) {
   const [g, w, h] = prep(cv), x = t => (t / dur) * w, mid = h * 0.36;
   g.fillStyle = C.paper; g.fillRect(0, 0, w, h);
   g.fillStyle = C.shade; g.fillRect(x(view.a), 0, Math.max(3, x(view.b) - x(view.a)), h);
@@ -171,6 +175,7 @@ export function drawOverview(cv, { peaks, pts, dur, view, head, marks }) {
       const s = (mid - 6) / max; g.fillRect(i, mid - hi * s, 1, Math.max(1, (hi - lo) * s));
     }
   }
+  bands(g, areas, x, h, w);
   const range = Math.max(0.5, peakOf(pts, p => p.dT)); trace(g, pts, x, p => p.dT, h * 0.84, h * 0.13, range, C.x, 1.2);
   markers(g, marks.filter(m => m.end), x, w, h);
   g.fillStyle = C.mark; for (const m of marks) if (!m.end) g.fillRect(x(m.t), 0, 1.5, h);
@@ -178,7 +183,7 @@ export function drawOverview(cv, { peaks, pts, dur, view, head, marks }) {
   g.fillStyle = C.rec; g.fillRect(x(head) - 1, 0, 2, h);
 }
 
-export function drawDetail(cv, { cols, wave, pts, view, head, marks, sel, wall, hasSound }) {
+export function drawDetail(cv, { cols, wave, pts, view, head, marks, sel, wall, hasSound, areas }) {
   const [g, w, h] = prep(cv), span = view.b - view.a, x = t => ((t - view.a) / span) * w, foot = 22;
   const sH = 140, wH = 60, fY = sH + wH, fH = h - foot - fY;
   if (cols) sonogram(g, i => cols[Math.min(cols.length - 1, Math.floor((i / w) * cols.length))], 0, 0, w, sH);
@@ -202,6 +207,7 @@ export function drawDetail(cv, { cols, wave, pts, view, head, marks, sel, wall, 
     for (const [s, c] of [['Total', C.t], ['Z', C.z], ['Y', C.y], ['X', C.x]]) { text(g, s, px, fY + 17, c, 'right'); px -= g.measureText(s).width + 10; }
   } else text(g, 'No field readings here', 8, fY + 17, C.soft);
   markers(g, marks, x, w, h - foot);
+  bands(g, areas, x, sH + wH, w);
   if (sel) { g.fillStyle = C.shade; g.fillRect(x(sel.a), 0, x(sel.b) - x(sel.a), h - foot); g.fillStyle = C.y; g.fillRect(x(sel.a), 0, 2, h - foot); g.fillRect(x(sel.b) - 2, 0, 2, h - foot); }
   g.fillStyle = C.rec; g.fillRect(x(head) - 1, 0, 2, h - foot);
 }

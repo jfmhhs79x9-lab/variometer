@@ -231,3 +231,31 @@ export function fieldSpectrum(ts, ys, n = 256) {
   for (let k = 1; k < n / 2; k++) { hz.push(k / (n * dt)); ut.push((Math.hypot(re[k], im[k]) * 4) / n); }
   return { hz, ut };
 }
+
+/* ---------- Amplifier ---------- */
+
+export const MAX_DB = 60;
+/** The gain that lifts the louder moments of a stretch close to full volume. One stray click does not hold it back. */
+export function autoGain(pcm) {
+  const step = Math.max(1, Math.floor(pcm.length / 200000)), a = [];
+  for (let i = 0; i < pcm.length; i += step) a.push(Math.abs(pcm[i]));
+  a.sort((p, q) => p - q); const loud = a[Math.floor(a.length * 0.995)] || 0;
+  return loud ? Math.round(Math.max(0, Math.min(MAX_DB, 20 * Math.log10(0.5 / loud)))) : 0;
+}
+/**
+ * Makes a stretch louder and nothing else: no filter, no noise removal. Hiss grows with everything else.
+ * Where the result would pass full volume the gain dips for a moment instead of clipping, which also protects ears.
+ */
+export function amplify(pcm, db, rate) {
+  const B = 64, n = Math.ceil(pcm.length / B) + 1, G = 10 ** (db / 20), top = 0.89, room = new Float32Array(n), g = new Float32Array(n);
+  for (let b = 0; b < n; b++) { let m = 0; for (let i = b * B, e = Math.min(pcm.length, i + B); i < e; i++) m = Math.max(m, Math.abs(pcm[i])); room[b] = m > 0 ? Math.min(G, Math.max(1, top / m)) : G; } // never quieter than the original
+  const ahead = Math.max(1, Math.ceil(rate * 0.005 / B)), back = Math.max(1, rate * 0.08 / B);
+  for (let b = 0; b < n; b++) { g[b] = G; for (let k = Math.max(0, b - ahead); k <= Math.min(n - 1, b + ahead); k++) g[b] = Math.min(g[b], room[k]); }
+  for (let b = 1; b < n; b++) g[b] = Math.min(g[b], g[b - 1] * G ** (1 / back)); // recover smoothly after a loud moment
+  const out = new Float32Array(pcm.length), fade = Math.min(pcm.length / 2, rate * 0.01);
+  for (let i = 0; i < pcm.length; i++) {
+    const b = i >> 6, f = (i & 63) / B, now = g[b] + (g[b + 1] - g[b]) * f, edge = Math.min(1, i / fade, (pcm.length - 1 - i) / fade);
+    out[i] = pcm[i] * (edge < 1 ? Math.min(now, 1) + (now - Math.min(now, 1)) * edge : now); // no click where the stretch begins and ends
+  }
+  return out;
+}

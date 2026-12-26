@@ -67,7 +67,7 @@ export function describe(f) {
   if (f.kind === 'sound') return `Sound ${Math.round(f.peak)} dB above background, ${len}`;
   return `Field changed ${f.peak.toFixed(2)} µT, ${len}${f.moved ? '. Phone moved, so ignore it' : f.turn ? '. Could be the phone turning on the table' : f.lasting ? '. It stayed, so zero was reset' : ''}`;
 }
-function flagRow(f, when, go, changed) {
+function flagRow(f, when, go, changed, amp) {
   if (!f) return el('li', { className: 'empty' }, el('div', { textContent: 'Nothing stood out in this session.' }));
   const text = el('span', { textContent: describe(f) }), main = el(go ? 'button' : 'div', go ? { onclick: go } : {}, el('span', { textContent: when }), text), li = el('li', {}, main);
   const show = () => { li.className = f.moved || f.explained ? 'moved' : ''; text.textContent = describe(f); if (f.explained || f.note) text.append(el('i', { textContent: [f.explained ? 'Explained.' : '', f.note].filter(Boolean).join(' ') })); };
@@ -77,7 +77,7 @@ function flagRow(f, when, go, changed) {
     input.onchange = () => { f.note = input.value.trim(); show(); changed(); }; tick.onchange = () => { f.explained = tick.checked; show(); changed(); };
     input.onkeydown = e => { if (e.key === 'Enter') { input.blur(); note.click(); } };
     note.onclick = () => { box.hidden = !box.hidden; note.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) input.focus(); };
-    box.append(input, el('label', {}, tick, 'Explained')); li.append(note, box);
+    box.append(input, el('label', {}, tick, 'Explained')); if (amp) box.append(el('button', { textContent: 'Amplify', onclick: amp })); li.append(note, box);
   }
   show(); return li;
 }
