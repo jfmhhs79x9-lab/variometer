@@ -73,7 +73,8 @@ for _ in range(14):
     adb('shell', 'input', 'swipe', '30', '1500', '30', '900', '500'); time.sleep(1)
 time.sleep(2)
 for _ in range(4):
-    m = re.search(r'\b(\d{3}) (\d{3})\b', text())
+    shot('8b-link'); seen = subprocess.run(['tesseract', 'check/8b-link.png', '-', '--psm', '6'], capture_output=True, text=True).stdout # new text is missing from the screen tree, so read the picture
+    m = re.search(r'^\D*(\d{3}) ?(\d{3})\D*$', seen, re.M)
     if m: code = m[1] + m[2]; break
     adb('shell', 'input', 'swipe', '30', '1300', '30', '1000', '500'); time.sleep(1)
 shot('8b-link')
