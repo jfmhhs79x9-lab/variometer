@@ -89,6 +89,7 @@
       <label>All louder <select id="rvBoost"><option value="0">Off</option><option value="6">+6 dB</option><option value="12">+12 dB</option><option value="24">+24 dB</option><option value="36">+36 dB</option></select></label>
       <label>Close-up <select id="rvZoom"><option value="3">3 s</option><option value="8" selected>8 s</option><option value="20">20 s</option></select></label>
     </div>
+    <p id="rvLoad" role="status" hidden></p>
     <p class="hint" id="rvSel">Drag across the close-up to pick a part. You can loop it or amplify it.</p>
     <button id="ampAdd" class="primary" hidden>Amplify this part</button>
     <div id="ampBox" class="amp" hidden>
@@ -118,7 +119,7 @@
   <button id="phReset" class="quiet" hidden>Go back to standard limits</button>
   <div id="linkBox" hidden>
     <h2>Follow on a computer</h2>
-    <p class="hint">Shows this session live on a computer on the same Wi-Fi, and lets you start, stop and mark from there without touching the phone. It goes straight from the phone to the computer, not through the internet.</p>
+    <p class="hint">Shows this session live on a computer on the same Wi-Fi, and lets you start, stop and mark from there without touching the phone. You can also open your saved sessions there. It goes straight from the phone to the computer, not through the internet.</p>
     <button id="linkBtn">Start computer view</button>
     <div id="linkOn" class="amp" hidden>
       <p class="hint">On the computer, open this address in a browser</p><p id="linkUrl" class="linkUrl"></p>

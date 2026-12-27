@@ -2,6 +2,10 @@
 import { L, LOC, lang, page } from './i18n.js';
 import { drawRoll, drawGlyph, readColours } from './draw.js';
 import { describe, fmt } from './words.js';
+import { flagRow, sessionRows, thumbs } from './rows.js';
+import { initReview, openReview, closeReview, reviewing, paint } from './review.js';
+import { remoteStore } from './remote.js';
+import * as store from './store.js';
 
 page();
 const $ = id => document.getElementById(id), root = document.documentElement;
@@ -20,7 +24,7 @@ async function join(c) {
   if (r.status === 429) return put('pairMsg', L`Too many wrong codes. Stop and start the computer view on the phone to get a new one.`);
   if (!r.ok) { try { delete sessionStorage.vmCode; } catch { /* same */ } return put('pairMsg', L`That code isn’t right. Look at the phone again.`); }
   code = c; try { sessionStorage.vmCode = c; } catch { /* same */ }
-  $('pair').hidden = true; $('live').hidden = false; open();
+  $('pair').hidden = true; $('tabs').hidden = false; tab('live'); open(); fill().catch(() => {});
 }
 $('pairForm').onsubmit = e => { e.preventDefault(); const c = $('code').value.replace(/\D/g, ''); if (c.length === 6) join(c); else put('pairMsg', L`The code has 6 digits.`); };
 function open() {
@@ -29,7 +33,7 @@ function open() {
   on('points', d => { pts.push(...d.map(toPoint)); if (pts.length > 7000) pts.splice(0, 1000); });
   on('sound', d => { for (const c of d) sound.push({ t: c[0], bands: bands(c[1]) }); });
   on('flag', f => { marks.push(f); if (marks.length > 300) marks.shift(); list(); });
-  on('state', s => { const o = s.now - Date.now() / 1000; off = off === null || Math.abs(o - off) > 1 ? o : Math.max(o, off - 0.001); st = s; if (s.d) { trail.push(s.d); if (trail.length > 20) trail.shift(); } else trail = []; words(); });
+  on('state', s => { const o = s.now - Date.now() / 1000; off = off === null || Math.abs(o - off) > 1 ? o : Math.max(o, off - 0.001); if (st?.status === 'rec' && s.status !== 'rec' && where === 'saved' && !reviewing()) setTimeout(listSaved, 800); st = s; if (s.d) { trail.push(s.d); if (trail.length > 20) trail.shift(); } else trail = []; words(); });
 }
 
 /* ---------- Showing ---------- */
@@ -53,6 +57,7 @@ function frame() {
   requestAnimationFrame(frame); if (!st) return;
   const lost = Date.now() - heard > 4000; $('gone').hidden = !lost; if (lost) put('gone', L`Nothing is arriving from the phone. Keep Variometer open on its screen and both devices on the same Wi-Fi.`);
   put('status', lost ? L`Not connected` : { rec: L`Recording`, live: L`Live`, nosensor: L`Sound only`, wait: L`Waiting for sensor` }[st.status]);
+  if (where !== 'live') return;
   const t = now() - 0.25; while (sound.length && sound[0].t < t - 610) sound.splice(0, 200);
   drawRoll($('roll'), { pts, sound, now: t, span, wall: -(off ?? 0), marks, soundNote: st.status === 'rec' ? (st.audio ? '' : L`Sound is off for this recording`) : L`Sound appears here while recording` });
   drawGlyph($('glyph'), st.d, trail, st.hit);
@@ -65,8 +70,38 @@ $('mkQ').onclick = () => cmd('question'); $('mkN').onclick = () => cmd('noise');
 const segs = [...$('spanSeg').children], pick = () => segs.forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === span)));
 segs.forEach(b => { b.onclick = () => { span = +b.dataset.v; pick(); }; }); pick();
 const dark = matchMedia('(prefers-color-scheme:dark)'), isRed = () => theme ? theme === 'red' : dark.matches;
-const look = () => { if (theme) root.dataset.theme = theme; else delete root.dataset.theme; put('themeBtn', isRed() ? L`Daylight` : L`Red light`); readColours(); };
+const look = () => { if (theme) root.dataset.theme = theme; else delete root.dataset.theme; put('themeBtn', isRed() ? L`Daylight` : L`Red light`); readColours(); paint(); thumbs(); };
 $('themeBtn').onclick = () => { theme = isRed() ? 'paper' : 'red'; try { localStorage.vmTheme = theme; } catch { /* same */ } look(); }; dark.onchange = look; look();
+
+/* ---------- Saved sessions. The screen is the phone app's own, taken from its page, so both always match. ---------- */
+let where = 'live';
+store.useRemote(remoteStore({ code: () => code, gentle: () => st?.status === 'rec', said: t => put('saveNote', t) }));
+let filling = null;
+const fill = () => filling ??= build().catch(e => { filling = null; throw e; });
+async function build() {
+  const d = new DOMParser().parseFromString(await (await fetch('index.html')).text(), 'text/html'); page(d); const get = id => document.adoptNode(d.getElementById(id));
+  $('saved').append(get('listWrap'), get('review')); document.body.append(get('exportSheet'), get('blindSheet'), get('player'));
+  const side = document.createElement('aside'), main = document.createElement('div'), r = $('review'), flags = $('rvFlags');
+  for (const e of [$('ampListWrap'), flags.previousElementSibling, flags, $('blindText').previousElementSibling, $('blindText'), $('blindBtn').parentNode]) side.append(e);
+  $('rvDelete').parentNode.hidden = true; main.append(Object.assign(document.createElement('p'), { id: 'saveNote', role: 'status' }), ...r.childNodes); r.append(main, side); // deleting stays on the phone
+  initReview({ onBack: listSaved, onDelete: listSaved });
+}
+async function listSaved() {
+  $('review').hidden = true; $('listWrap').hidden = false; put('usage', L`Getting the list from the phone`);
+  try { $('sessions').replaceChildren(...sessionRows(await store.listSessions(), show, L`No sessions yet.`)); } catch (e) { return put('usage', L`The list didn’t arrive (${e.message}).`); }
+  put('usage', L`These stay on the phone. Opening one copies it here over your Wi-Fi, and your changes are saved on the phone.${st?.status === 'rec' ? L` The phone is recording now, so use headphones.` : ''}`); thumbs();
+}
+async function show(s) {
+  $('listWrap').hidden = true; $('review').hidden = false; scrollTo(0, 0);
+  put('saveNote', ''); try { await openReview(s, flagRow); } catch (e) { closeReview(); await listSaved(); put('usage', L`That session didn’t open (${e.message}).`); }
+}
+async function tab(v) {
+  if (v === 'saved') try { await fill(); } catch { return; }
+  where = v; for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b.dataset.v === v));
+  $('live').hidden = v !== 'live'; $('saved').hidden = v !== 'saved'; if (v === 'saved') { closeReview(); listSaved(); } else if (reviewing()) closeReview();
+}
+for (const b of $('tabs').children) b.onclick = () => tab(b.dataset.v);
+addEventListener('resize', () => { paint(); thumbs(); });
 
 /* ---------- Listening live ---------- */
 $('langBtn').textContent = lang === 'es' ? 'English' : 'Español'; $('langBtn').onclick = () => { try { localStorage.vmLang = lang === 'es' ? 'en' : 'es'; } catch { /* same */ } location.reload(); };

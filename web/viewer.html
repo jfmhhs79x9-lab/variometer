@@ -17,11 +17,14 @@ main,.top{max-width:1500px;padding-inline:24px}main{padding-bottom:40px}
 #flags{max-height:calc(100vh - 520px);min-height:200px;overflow:auto}#listenBox{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}#listenBox button{width:100%;min-height:48px}
 #gone{background:var(--rec);color:var(--recInk);padding:10px 14px;margin:0 0 12px}
 #clock{font-size:30px;margin:0 0 10px;min-height:40px}
-@media(max-width:900px){#live{grid-template-columns:minmax(0,1fr)}.readout{grid-template-columns:1fr 132px}.readout .stats{grid-column:1/-1}#roll{height:400px}#flags{max-height:none}}
+#tabs button{padding:0 18px}#saved .sessions{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:0 28px}#saved .sessions li{border-bottom:0}
+#review{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:0 28px;align-items:start}#rvDetail{height:max(380px,calc(100vh - 560px))}#saved .paper{margin-inline:0;border:1px solid var(--line)}
+#rvFlags{max-height:52vh;overflow:auto}#rvLoad{margin-top:12px}#saveNote:not(:empty){background:var(--rec);color:var(--recInk);padding:10px 14px;margin:0 0 12px}
+@media(max-width:900px){#review{grid-template-columns:minmax(0,1fr)}#rvFlags{max-height:none}#live{grid-template-columns:minmax(0,1fr)}.readout{grid-template-columns:1fr 132px}.readout .stats{grid-column:1/-1}#roll{height:400px}#flags{max-height:none}}
 </style>
 </head>
 <body>
-<header class="top"><h1>Variometer</h1><p id="status" role="status"></p><button id="langBtn" class="quiet"></button><button id="themeBtn" class="quiet">Red light</button></header>
+<header class="top"><h1>Variometer</h1><div class="seg" id="tabs" role="group" hidden><button data-v="live">Live</button><button data-v="saved">Sessions</button></div><p id="status" role="status"></p><button id="langBtn" class="quiet"></button><button id="themeBtn" class="quiet">Red light</button></header>
 <main>
   <section id="pair">
     <h2>Follow the phone</h2>
@@ -29,9 +32,10 @@ main,.top{max-width:1500px;padding-inline:24px}main{padding-bottom:40px}
     <form id="pairForm"><input id="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="6-digit code" autofocus><button class="primary">Connect</button></form>
     <p id="pairMsg" role="status"></p>
   </section>
+  <p id="gone" hidden></p>
+  <section id="saved" hidden></section>
   <section id="live" hidden>
     <div id="left">
-      <p id="gone" hidden></p>
       <div id="readout" class="readout">
         <div><p class="cap" id="bigCap">Change from resting field</p><p class="big"><span id="big">…</span><small id="bigUnit">µT</small></p><p class="sub" id="bigSub"></p></div>
         <canvas id="glyph" role="img" aria-label="Direction of the change relative to the phone"></canvas>

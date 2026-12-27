@@ -350,6 +350,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 } catch (IOException | org.json.JSONException e) { return ""; }
             }
         }
+        @JavascriptInterface public void linkReply(int n, String b64) { LinkServer l = link; if (l != null) l.answer(n, b64); }
         @JavascriptInterface public void linkSend(String event, String data) { LinkServer l = link; if (l != null) l.send(event, data); }
 
         @JavascriptInterface public void bars(boolean dark) {

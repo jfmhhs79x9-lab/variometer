@@ -1,11 +1,12 @@
-import { L, tr, count, LOC, lang, page } from './i18n.js';
+import { L, tr, LOC, lang, page } from './i18n.js';
 import { native, nativeInfo } from './native.js';
 import { FieldSensor, MotionGate, newCapture, hasMagnetometer, isIOS, isAndroid } from './sensors.js';
 import { FieldTracker, SoundAnalyser, SoundFlagger, fieldSpectrum } from './dsp.js';
 import { Recorder } from './recorder.js';
-import { drawThumb, drawRoll, drawGlyph, drawSpectrum, readColours } from './draw.js';
+import { drawRoll, drawGlyph, drawSpectrum, readColours } from './draw.js';
 import { initReview, openReview, closeReview, reviewing, paint } from './review.js';
-import { describe, fmt } from './words.js';
+import { fmt } from './words.js';
+import { el, flagRow, sessionRows, thumbs } from './rows.js';
 import { detectPhone, profile, PROFILES, tuneFrom } from './phone.js';
 import { initLink, link } from './link.js';
 import * as store from './store.js';
@@ -44,7 +45,6 @@ const startSensor = () => { sensor.start(); setTimeout(() => { if (!problem && !
 
 /* ---------- Messages when the sensor is not available ---------- */
 const FLAG = 'chrome://flags/#enable-experimental-web-platform-features';
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 function showNotice() {
   const n = $('notice'); n.hidden = !problem; $('readout').hidden = !!problem; n.replaceChildren(); if (!problem) return checks();
   const say = (h, ...body) => n.append(el('h2', { textContent: h }), ...body.map(b => typeof b === 'string' ? el('p', { textContent: b }) : b));
@@ -65,20 +65,6 @@ function showNotice() {
 }
 
 /* ---------- Flags ---------- */
-function flagRow(f, when, go, changed, amp) {
-  if (!f) return el('li', { className: 'empty' }, el('div', { textContent: L`Nothing stood out in this session.` }));
-  const text = el('span', { textContent: describe(f) }), main = el(go ? 'button' : 'div', go ? { onclick: go } : {}, el('span', { textContent: when }), text), li = el('li', {}, main);
-  const show = () => { li.className = f.moved || f.explained ? 'moved' : ''; text.textContent = describe(f); if (f.explained || f.note) text.append(el('i', { textContent: [f.explained ? L`Explained.` : '', f.note].filter(Boolean).join(' ') })); };
-  if (changed) {
-    const note = el('button', { textContent: L`Note`, className: 'note' }), box = el('div', { className: 'noteBox', hidden: true });
-    const input = el('input', { value: f.note || '', maxLength: 200, placeholder: L`What did you hear or find?`, ariaLabel: L`Note for ${when}` }), tick = el('input', { type: 'checkbox', checked: !!f.explained });
-    input.onchange = () => { f.note = input.value.trim(); show(); changed(); }; tick.onchange = () => { f.explained = tick.checked; show(); changed(); };
-    input.onkeydown = e => { if (e.key === 'Enter') { input.blur(); note.click(); } };
-    note.onclick = () => { box.hidden = !box.hidden; note.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) input.focus(); };
-    box.append(input, el('label', {}, tick, L`Explained`)); if (amp) box.append(el('button', { textContent: L`Amplify`, onclick: amp })); li.append(note, box);
-  }
-  show(); return li;
-}
 function addFlag(f) { marks.push(f); link.flag(f); if (marks.length > 200) marks.shift(); listFlags(); }
 function listFlags() {
   const l = marks.slice(-12).reverse();
@@ -151,13 +137,9 @@ async function listAll() {
   $('review').hidden = true; $('listWrap').hidden = false;
   let l; try { l = (await store.listSessions()).filter(s => s.id !== rec?.s?.id); } catch { $('usage').textContent = L`This browser is blocking storage, so sessions can’t be saved. Private tabs often do this.`; return; }
   const u = await store.usage(); $('usage').textContent = L`Kept only on this phone${u.usage ? L`, using ${(u.usage / 1e6).toFixed(0)} MB` : ''}. Sound takes about 9 MB a minute.`;
-  $('sessions').replaceChildren(...(l.length ? l.map(s => {
-    const q = k => s.flags.filter(f => f.kind === k && !f.moved).length, n = (c, w) => c ? [count(c, w)] : [];
-    return el('li', {}, el('button', { onclick: () => show(s) }, ...(s.thumb ? [Object.assign(el('canvas'), { s, ariaHidden: 'true' })] : []), el('b', { textContent: s.name }), el('span', { textContent: [fmt(s.dur), ...n(q('field'), 'field change'), ...n(q('sound'), 'sound'), ...n(q('question'), 'question')].join(', ') })));
-  }) : [el('li', { className: 'empty', textContent: L`No sessions yet. Tap Record to make one.` })]));
+  $('sessions').replaceChildren(...sessionRows(l, show, L`No sessions yet. Tap Record to make one.`));
   thumbs();
 }
-const thumbs = () => document.querySelectorAll('#sessions canvas').forEach(c => drawThumb(c, c.s.thumb));
 async function show(s) { $('listWrap').hidden = true; $('review').hidden = false; scrollTo(0, 0); await openReview(s, flagRow); }
 initReview({ onBack: listAll, onDelete: () => { listAll(); toast(L`Session deleted`); } });
 async function recover() { // finish sessions cut short by a crash or a closed tab
@@ -261,6 +243,10 @@ initLink({
   state: () => ({ status: rec?.on ? 'rec' : problem ? 'nosensor' : lastPt && performance.now() / 1000 - lastPt.t < 2 ? 'live' : 'wait', field: latest?.state ?? null, progress: tracker.progress, hit: !!tracker.ev, mode: cfg.mode,
     change: latest?.change ?? null, dTotal: latest?.dTotal ?? null, total: latest?.total ?? null, d: latest?.d ?? null, noise: tracker.base ? (cfg.mode === 'handheld' ? tracker.base.sTotal : Math.max(...tracker.base.s)) : null,
     rate: native ? Math.round(sensor.rate) : null, slew, time: rec?.on ? rec.time : null, level: rec?.on ? lastLevel : null, audio: !!rec?.s?.audio, phone: nativeInfo?.model ?? '', busy }),
+  changed: async id => { // a computer edited a session, so nothing older may stay on this screen
+    if (view !== 'sessions') return; const open = reviewing(); if (!open) return listAll();
+    if (open.id === id) show(await store.getSession(id));
+  },
   commands: { question: () => mark('question'), noise: () => mark('noise'), zero: () => $('zeroBtn').click(), record: () => { if (!rec) record(); }, stop: () => stop() },
 });
 

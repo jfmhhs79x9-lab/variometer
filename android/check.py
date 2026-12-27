@@ -98,6 +98,18 @@ else:
     if b'"status":"rec"' not in got: bad.append('Recording did not start from the computer')
     web(f'/cmd?code={code}', data=b'{"do":"stop"}', headers={'X-Variometer': '1'}); s.close(); time.sleep(3); shot('8c-after-remote')
     print('Computer view received', len(got), 'bytes')
+    # Saved sessions, read and renamed from the computer.
+    import json
+    try:
+        r = lambda q: web(f'/read?code={code}&{q}'); saved = json.loads(r('op=list')); one = next(x for x in saved if x.get('audio')); i = one['id']
+        sound = b''.join(r(f'op=sound&id={i}&from={k}') for k in range(-(-one['audio']['frames'] // 96256))); print(len(saved), 'sessions, sound', len(sound), 'bytes of', one['audio']['frames'] * 3)
+        if len(sound) != one['audio']['frames'] * 3: bad.append('The sound read from the computer has the wrong length')
+        if not r(f'op=rows&id={i}&kind=field&from=0'): bad.append('No field rows reached the computer')
+        body = json.dumps({'id': i, 'rev': one.get('rev', 0), 'name': 'From the computer', 'flags': [{'note': '', 'explained': False} for _ in one['flags']], 'areas': one.get('areas', [])}).encode()
+        print(web(f'/save?code={code}', data=body, headers={'X-Variometer': '1'}))
+        if 'From the computer' not in [x['name'] for x in json.loads(r('op=list'))]: bad.append('Renaming from the computer was not saved')
+        if web('/read?code=000001&op=list') != 403: bad.append('Sessions were readable without the code')
+    except Exception as e: bad.append(f'Saved sessions failed on the computer: {e!r}')
 adb('shell', 'input', 'keyevent', '3'); time.sleep(2); adb('shell', 'am', 'start', '-n', 'app.variometer/.MainActivity'); time.sleep(8); shot('9-reopened')
 if 'Readings stopped' in text(): bad.append('The sensor did not restart after reopening')
 log = adb('logcat', '-d'); open('check/log.txt', 'w').write('\n'.join(l for l in log.splitlines() if re.search('chromium|variometer|AndroidRuntime|AudioRecord', l))[-300000:])

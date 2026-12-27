@@ -10,33 +10,40 @@ import { zip } from './zip.js';
 import { buildReport } from './report.js';
 import { CHUNK, PEAK, ROW } from './recorder.js';
 
-const $ = id => document.getElementById(id), player = $('player');
+const $ = id => document.getElementById(id);
+let player = null; // found in initReview, because the computer page adds this screen after loading
 let S, pts, peaks, view, sel, cols, wave, head = 0, url, gain, actx, cache = new Map(), job = 0, raf = 0, flagRow, zoom = 8, blobs = [], area = null, plain = false, done = new Map();
 
 const rate = () => S.audio.rate, dur = () => Math.max(0.1, S.dur);
 
 export async function openReview(session, makeRow) {
+  const here = () => S === session;
   closeReview(); S = session; flagRow = makeRow; head = 0; sel = null; view = { a: 0, b: Math.min(zoom, dur()) };
   $('rvName').value = S.name; $('rvBoost').value = '0'; $('rvSpeed').value = '1';
-  const rows = await store.getChunks(S.id, 'field'); pts = [];
+  const rows = await store.getChunks(S.id, 'field'); if (!here()) return; pts = [];
   for (const a of rows) for (let i = 0; i < a.length; i += ROW) pts.push({ t: a[i], x: a[i + 1], y: a[i + 2], z: a[i + 3], total: a[i + 4], dx: a[i + 5], dy: a[i + 6], dz: a[i + 7], dT: NaN, st: a[i + 8] });
   // Total change is measured from the median, because each zero can sit at a slightly different level.
   const ok = pts.filter(p => p.st === 2).map(p => p.total).sort((a, b) => a - b), med = ok[ok.length >> 1];
   for (const p of pts) if (p.st === 2) p.dT = p.total - med;
   const has = S.audio?.frames > 0;
   if (has) {
-    const pk = await store.getChunks(S.id, 'peaks'); peaks = new Int16Array(pk.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of pk) { peaks.set(a, o); o += a.length; }
-    blobs = await store.getChunks(S.id, 'audio'); S.areas ??= []; await tuneIn();
+    const pk = await store.getChunks(S.id, 'peaks'); if (!here()) return; peaks = new Int16Array(pk.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of pk) { peaks.set(a, o); o += a.length; }
+    S.areas ??= []; if (!store.isRemote()) { blobs = await store.getChunks(S.id, 'audio'); await tuneIn(); }
   } else { peaks = null; S.areas ??= []; }
   area = null; plain = false; listAreas();
   $('rvMeta').textContent = meta();
-  for (const id of ['rvPlay', 'rvSpeed', 'rvBoost', 'exWav']) $(id).disabled = !has;
+  const far = has && store.isRemote(); for (const id of ['rvPlay', 'rvSpeed', 'rvBoost', 'exWav']) $(id).disabled = !has || far; $('exportBtn').disabled = far; $('rvLoad').hidden = true;
   $('exField').disabled = !pts.length; $('exFlags').disabled = !S.flags.length; $('rvPrev').disabled = $('rvNext').disabled = !S.flags.length;
   qi = -1; zoom = +$('rvZoom').value; listQuestions(); listFlags(); facts();
-  showSel(); await load();
+  showSel(); const first = load(); if (!far) return first;
+  // On a computer the charts come first and the sound follows, since it is by far the biggest part.
+  const say = k => { if (!here()) return false; $('rvLoad').textContent = L`Copying the sound from the phone, ${Math.round(k * 100)}%`; }; $('rvLoad').hidden = false; say(0);
+  let got; try { got = await store.getSound(S, say); } catch (e) { if (here()) $('rvLoad').textContent = L`The sound didn’t arrive (${e.message}). Go back and open the session again.`; return; }
+  if (!here() || !got) return; blobs = got; await tuneIn(); if (!here()) return;
+  $('rvLoad').hidden = true; for (const id of ['rvPlay', 'rvSpeed', 'rvBoost', 'exWav', 'exportBtn']) $(id).disabled = false; showSel(); facts(); $('qvAmp').disabled = false;
 }
 export function closeReview() {
-  player.pause(); cancelAnimationFrame(raf); raf = 0; job++; if (url) { player.removeAttribute('src'); URL.revokeObjectURL(url); url = null; } cache.clear(); done.clear(); blobs = []; area = null; S = null; $('rvPlay').textContent = L`Play`;
+  if (!S) return; player.pause(); cancelAnimationFrame(raf); raf = 0; job++; if (url) { player.removeAttribute('src'); URL.revokeObjectURL(url); url = null; } cache.clear(); done.clear(); blobs = []; area = null; S = null; $('rvPlay').textContent = L`Play`;
 }
 export const reviewing = () => S;
 
@@ -79,6 +86,7 @@ async function heard(a, b) { // like pcm(), but as it sounds with the amplified 
 let turn = 0;
 /** Gives the player the right copy and carries on from the same moment. */
 async function tuneIn() {
+  if (!blobs.length) return; // still on its way from the phone
   const my = ++turn, me = S, parts = blobs.slice();
   if (!plain) for (const c of new Set(S.areas.flatMap(x => { const o = []; for (let i = Math.floor(x.a * rate() / CHUNK); i <= Math.floor((x.b * rate() - 1) / CHUNK); i++) o.push(i); return o; }))) {
     if (!parts[c]) continue; const d = await heard(c * CHUNK, c * CHUNK + parts[c].size / 3); if (S !== me || my !== turn) return; parts[c] = new Blob([floatTo24(d)]);
@@ -151,6 +159,7 @@ async function ready() {
   level(); await actx.resume();
 }
 async function play() {
+  if (!url) return;
   await ready();
   if (sel && (head < sel.a || head >= sel.b)) player.currentTime = sel.a; else if (head >= dur() - 0.05) player.currentTime = 0;
   player.playbackRate = +$('rvSpeed').value; await player.play().catch(() => {}); $('rvPlay').textContent = L`Pause`; cancelAnimationFrame(raf); tick();
@@ -168,6 +177,7 @@ const stem = () => { const d = new Date(S.start), p = n => String(n).padStart(2,
 const iso = t => new Date(S.start + t * 1000).toISOString(), num = (v, n = 3) => Number.isFinite(v) ? v.toFixed(n) : '';
 
 export function initReview({ onBack, onDelete }) {
+  player = $('player');
   $('rvPlay').onclick = () => { if (player.paused) play(); else player.pause(); };
   $('rvSpeed').onchange = e => { player.playbackRate = +e.target.value; };
   $('rvBoost').onchange = level;
@@ -200,7 +210,7 @@ export function initReview({ onBack, onDelete }) {
   dt.onpointerup = e => { if (from === null) return; const t = tm(e); if (Math.abs(t - from) <= 0.12) { const hit = S.areas.find(x => t >= x.a && t <= x.b && x !== area); from = null; if (hit) return openArea(hit); sel = area = null; listAreas(); seek(t); } else seek(sel.a); from = null; showSel(); };
   dt.onpointercancel = () => { from = null; showSel(); paint(); };
   const sheet = $('exportSheet'), say = t => { $('exStatus').textContent = t; };
-  $('exportBtn').onclick = () => { ready1 = null; $('exShare').textContent = L`Share or upload`; $('exShare').hidden = !native && !navigator.canShare; say(''); sheet.showModal(); };
+  $('exportBtn').onclick = () => { ready1 = null; $('exShare').textContent = L`Share or upload`; $('exShare').hidden = $('exShare').nextElementSibling.hidden = !native && !navigator.canShare; say(''); sheet.showModal(); };
   sheet.onclick = e => { if (e.target === sheet) sheet.close(); }; $('exClose').onclick = () => sheet.close();
   const run = (id, fn) => { $(id).onclick = async () => {
     const all = [...sheet.querySelectorAll('button')].filter(b => !b.disabled); all.forEach(b => { b.disabled = true; });
