@@ -11,7 +11,7 @@ const put = (id, t) => { const e = $(id); t = String(t); if (e.textContent !== t
 const STATES = ['zeroing', 'moving', 'ready'], bands = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toPoint = a => ({ t: a[0], total: a[1], dx: a[2], dy: a[3], dz: a[4], dT: a[5], state: STATES[a[6]] });
 const now = () => Date.now() / 1000 + (off ?? 0);
-const clock = t => new Date((t - (off ?? 0)) * 1000).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const clock = t => new Date((t - (off ?? 0)) * 1000).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 
 /* ---------- Connecting ---------- */
 async function join(c) {

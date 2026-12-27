@@ -34,6 +34,7 @@ def tap_visible(words):
     return False
 def text(): return ' '.join(label(n) for n in nodes())
 
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') # the emulator's own apps sometimes freeze
 print(adb('install', 'Variometer.apk')); adb('shell', 'pm', 'grant', 'app.variometer', 'android.permission.RECORD_AUDIO')
 field(8.2, -4.6, -20.1); adb('logcat', '-c'); print(adb('shell', 'am', 'start', '-W', '-n', 'app.variometer/.MainActivity')); time.sleep(20); size = re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1]; W, H = map(int, size)
 shot('1-live')

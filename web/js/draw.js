@@ -36,7 +36,7 @@ export const nice = v => { const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
 const text = (g, s, x, y, col, align = 'left') => { // a paper-coloured edge keeps labels readable over traces
   g.textAlign = align; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = C.paper; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y);
 };
-const clock = s => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const clock = s => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 
 function trace(g, pts, x, val, y0, half, range, col, width = 1.6) {
   g.strokeStyle = col; g.lineWidth = width; g.lineJoin = 'round'; g.beginPath();

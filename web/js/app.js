@@ -17,7 +17,7 @@ try { Object.assign(cfg, JSON.parse(localStorage.variometer || '{}')); } catch {
 const save = () => { try { localStorage.variometer = JSON.stringify(cfg); } catch { /* same */ } };
 
 const wall = Date.now() / 1000 - performance.now() / 1000;
-const clock = t => new Date((wall + t) * 1000).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const clock = t => new Date((wall + t) * 1000).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 let pts = [], sound = [], marks = [], trail = [], latest = null, problem = null, view = 'monitor', slew = 0, lastPt = null, busy = false, rec = null, tuning = null;
 
 /* ---------- Field ---------- */
